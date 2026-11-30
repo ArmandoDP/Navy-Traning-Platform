@@ -27,7 +27,11 @@ async function sucursalDeGym(gymId?: string | number | null): Promise<string | n
 // Fuente única de cupos: Supabase + Wellhub + TotalPass desde Railway
 async function sincronizarCupos(claseId: string) {
   try {
-    const res = await fetch(`${process.env.BACKEND_URL}/sync/cupos`, {
+    // En el servidor, si BACKEND_URL no está definida en Vercel se usa NEXT_PUBLIC_BACKEND_URL (la misma dirección).
+    // Sin ninguna de las dos, la fetch fallaba en silencio y Wellhub/TotalPass nunca se enteraban del lugar liberado.
+    const backend = process.env.BACKEND_URL || process.env.NEXT_PUBLIC_BACKEND_URL
+    if (!backend) console.error('Sync cupos: falta BACKEND_URL / NEXT_PUBLIC_BACKEND_URL en el servidor: no se sincronizaron los cupos')
+    const res = await fetch(`${backend}/sync/cupos`, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
       body:    JSON.stringify({ clase_id: claseId }),

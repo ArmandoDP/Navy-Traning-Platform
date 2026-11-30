@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
 
     // 4. Cupos con el conteo real (por si la clase ya tenía reservas)
     try {
-      await fetch(`${process.env.BACKEND_URL}/sync/cupos`, {
+      await fetch(`${process.env.BACKEND_URL || process.env.NEXT_PUBLIC_BACKEND_URL}/sync/cupos`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ clase_id: claseId }),
