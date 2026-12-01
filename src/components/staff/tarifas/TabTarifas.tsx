@@ -181,6 +181,7 @@ function describir(r: any, sucursales: Suc[]): string {
   const partes: string[] = []
   partes.push(r.niveles?.length ? r.niveles.join(', ') : 'Todos los niveles')
   if (r.sucursal_ids?.length) partes.push(r.sucursal_ids.map((id: string) => sucursales.find(s => s.id === id)?.nombre || '¿?').join(', '))
+  if (r.clases?.length) partes.push(r.clases.length > 3 ? `${r.clases.slice(0, 3).join(', ')} y ${r.clases.length - 3} más` : r.clases.join(', '))
   if (r.tipos_clase?.length) partes.push(r.tipos_clase.join(', '))
   if (r.duraciones?.length) partes.push(r.duraciones.map((d: number) => `${d} min`).join(', '))
   if (r.dias_semana?.length) partes.push(DIAS.filter(d => r.dias_semana.includes(d.d)).map(d => d.l).join(''))
@@ -223,7 +224,7 @@ function Celda({ valor, sugerido, onGuardar, ancho = 'w-28' }: { valor?: number;
 function EditorRegla({ regla, catalogo, sucursales, onClose, onListo }: {
   regla: any | null | undefined; catalogo: any; sucursales: Suc[]; onClose: () => void; onListo: () => void
 }) {
-  const vacia = { nombre: '', monto: '', niveles: [] as string[], sucursal_ids: [] as string[], tipos_clase: [] as string[],
+  const vacia = { nombre: '', monto: '', niveles: [] as string[], sucursal_ids: [] as string[], tipos_clase: [] as string[], clases: [] as string[],
     duraciones: [] as number[], dias_semana: [] as number[], hora_desde: '', hora_hasta: '', min_asistentes: '', min_ocupacion_pct: '',
     acumulable: false, vigente_desde: '', vigente_hasta: '' }
   const [f, setF] = useState(vacia)
@@ -235,7 +236,7 @@ function EditorRegla({ regla, catalogo, sucursales, onClose, onListo }: {
     setError(null)
     setF(regla ? {
       nombre: regla.nombre, monto: String(regla.monto), niveles: regla.niveles || [], sucursal_ids: regla.sucursal_ids || [],
-      tipos_clase: regla.tipos_clase || [], duraciones: regla.duraciones || [], dias_semana: regla.dias_semana || [],
+      tipos_clase: regla.tipos_clase || [], clases: regla.clases || [], duraciones: regla.duraciones || [], dias_semana: regla.dias_semana || [],
       hora_desde: (regla.hora_desde || '').slice(0, 5), hora_hasta: (regla.hora_hasta || '').slice(0, 5),
       min_asistentes: regla.min_asistentes != null ? String(regla.min_asistentes) : '',
       min_ocupacion_pct: regla.min_ocupacion_pct != null ? String(regla.min_ocupacion_pct) : '',
@@ -282,7 +283,11 @@ function EditorRegla({ regla, catalogo, sucursales, onClose, onListo }: {
         </div>
         <Campo t="Niveles"><Chips valores={f.niveles as any[]} onToggle={v => toggle("niveles" as keyof typeof f, v)} opciones={catalogo.niveles.map((n: string) => ({ v: n, l: n }))} /></Campo>
         <Campo t="Sucursales"><Chips valores={f.sucursal_ids as any[]} onToggle={v => toggle("sucursal_ids" as keyof typeof f, v)} opciones={sucursales.map(s => ({ v: s.id, l: s.nombre }))} /></Campo>
-        {catalogo.tipos_clase.length > 0 && <Campo t="Tipos de clase"><Chips valores={f.tipos_clase as any[]} onToggle={v => toggle("tipos_clase" as keyof typeof f, v)} opciones={catalogo.tipos_clase.map((t: string) => ({ v: t, l: t }))} /></Campo>}
+        {(catalogo.clases || []).length > 0 && (
+          <Campo t="Clases" ayuda="(sin elegir = todas las clases)">
+            <ClasesPorFamilia clases={catalogo.clases} elegidas={f.clases} onCambio={c => setF({ ...f, clases: c })} />
+          </Campo>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <Campo t="Duraciones"><Chips valores={f.duraciones as any[]} onToggle={v => toggle("duraciones" as keyof typeof f, v)} opciones={catalogo.duraciones.map((d: number) => ({ v: d, l: `${d} min` }))} /></Campo>
           <Campo t="Días"><Chips valores={f.dias_semana as any[]} onToggle={v => toggle("dias_semana" as keyof typeof f, v)} opciones={DIAS.map(d => ({ v: d.d, l: d.l }))} /></Campo>
@@ -319,4 +324,42 @@ function Chips({ valores, onToggle, opciones }: { valores: any[]; onToggle: (v: 
 
 function Campo({ t, ayuda, children }: { t: string; ayuda?: string; children: React.ReactNode }) {
   return <div><p className="mb-1 text-xs font-bold text-gray-500">{t}{ayuda && <span className="ml-1 font-normal text-gray-400">{ayuda}</span>}</p>{children}</div>
+}
+
+// Clases agrupadas por familia (HYBRID, HYROX, CALISTHENICS…): un toque a la familia elige o quita todas sus clases
+function ClasesPorFamilia({ clases, elegidas, onCambio }: { clases: string[]; elegidas: string[]; onCambio: (c: string[]) => void }) {
+  const familia = (n: string) => n.split(/[\s-]+/)[0]
+  const grupos = clases.reduce<Record<string, string[]>>((g, c) => { (g[familia(c)] ||= []).push(c); return g }, {})
+  const set = new Set(elegidas)
+  const alternar = (c: string) => { const n = new Set(set); n.has(c) ? n.delete(c) : n.add(c); onCambio([...n]) }
+  const alternarFamilia = (lista: string[]) => {
+    const todas = lista.every(c => set.has(c))
+    const n = new Set(set); lista.forEach(c => todas ? n.delete(c) : n.add(c)); onCambio([...n])
+  }
+  return (
+    <div className="space-y-2">
+      {Object.entries(grupos).map(([fam, lista]) => {
+        const todas = lista.every(c => set.has(c))
+        return (
+          <div key={fam} className="flex flex-wrap items-center gap-1.5">
+            {lista.length > 1 && (
+              <button type="button" onClick={() => alternarFamilia(lista)}
+                className={`rounded-xl border border-dashed px-2.5 py-1 text-xs font-black transition ${todas ? 'border-[#171B24] bg-[#171B24] text-white' : 'border-gray-300 text-gray-700 hover:border-gray-500'}`}>
+                {todas ? '✓ ' : ''}Todas {fam}
+              </button>
+            )}
+            {lista.map(c => {
+              const on = set.has(c)
+              return (
+                <button key={c} type="button" onClick={() => alternar(c)}
+                  className={`rounded-xl border px-2.5 py-1 text-xs font-bold transition ${on ? 'border-[#171B24] bg-[#171B24] text-white' : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'}`}>
+                  {c}
+                </button>
+              )
+            })}
+          </div>
+        )
+      })}
+    </div>
+  )
 }
