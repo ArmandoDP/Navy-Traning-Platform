@@ -3,10 +3,11 @@
 // Se actualiza en vivo (el drawer escucha los cambios y le pasa las reservas nuevas).
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Search, Check, UserX, XCircle, Loader2, UserPlus, HelpCircle, Minus, Plus, Undo2 } from 'lucide-react'
+import { Search, Check, UserX, XCircle, Loader2, UserPlus, HelpCircle, Minus, Plus, Undo2, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { backend } from '@/lib/backend'
 import ModalAsignarFitpass from './ModalAsignarFitpass'
+import ModalApartarLugar from './ModalApartarLugar'
 import { NEGRO, CANALES, canalDe, iniciales } from './marca'
 
 interface Props {
@@ -55,8 +56,9 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
   const [aCancelar, setACancelar] = useState<any>(null)
   const [cancelando, setCancelando] = useState(false)
   const [errorCancelar, setErrorCancelar] = useState('')
-  const [asignando, setAsignando] = useState<{ reserva_id: string; numero?: number | null } | null>(null)
+  const [asignando, setAsignando] = useState<{ reserva_id: string; numero?: number | string | null; spot_id?: string | null } | null>(null)
   const [ajustando, setAjustando] = useState(false)
+  const [apartando, setApartando] = useState(false)          // ventana para apartar UN lugar eligiéndolo en el mapa
   const [errorFitpass, setErrorFitpass] = useState('')
 
   // Lugares de Fitpass apartados que todavía no tienen persona
@@ -68,6 +70,13 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
     if (!clase?.id || lugares < 0) return
     setAjustando(true); setErrorFitpass('')
     try { await backend('/fitpass/apartar', { body: { clase_id: clase.id, lugares } }); onFitpassCambio?.() }
+    catch (e: any) { setErrorFitpass(e.message) }
+    setAjustando(false)
+  }
+  const soltar = async (a: any) => {
+    if (!confirm(`¿Soltar el lugar${a.lugar ? ` ${a.lugar}` : ''}? Vuelve a estar disponible para todos.`)) return
+    setAjustando(true); setErrorFitpass('')
+    try { await backend('/fitpass/soltar', { body: { reserva_id: a.id } }); onFitpassCambio?.() }
     catch (e: any) { setErrorFitpass(e.message) }
     setAjustando(false)
   }
@@ -206,7 +215,14 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
             </p>
             <div className="flex items-center gap-2">
               {fitpassTotal > 0 && <span className="text-[11px] text-gray-500">{fitpassTotal - apartados.length} {fitpassTotal - apartados.length === 1 ? 'asignado' : 'asignados'} · {apartados.length} {apartados.length === 1 ? 'libre' : 'libres'}</span>}
-              {puedeAjustarFitpass && clase.estado === 'Activa' && (
+              {puedeAjustarFitpass && clase.estado === 'Activa' && clase.room_id && (
+                <button onClick={() => setApartando(true)} title="Elige en el mapa el lugar que quieres apartar para Fitpass"
+                  className="flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-black text-gray-700 hover:bg-gray-50">
+                  <Plus size={12} /> Apartar lugar
+                </button>
+              )}
+              {/* Solo para clases sin salón (no tienen mapa): el contador de siempre */}
+              {puedeAjustarFitpass && clase.estado === 'Activa' && !clase.room_id && (
                 <div className="flex items-center overflow-hidden rounded-lg border border-gray-200 bg-white">
                   <button onClick={() => ajustarFitpass(fitpassTotal - 1)} disabled={ajustando || apartados.length === 0} title="Quitar un lugar apartado"
                     className="px-2 py-1 text-gray-500 hover:bg-gray-50 disabled:opacity-30"><Minus size={12} /></button>
@@ -228,10 +244,14 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
                 <p className="text-[11px] text-gray-500">Apartado para Fitpass{a.lugar ? ` · lugar ${a.lugar}` : ''}</p>
               </div>
               {clase.estado === 'Activa' && (
-                <button onClick={() => setAsignando({ reserva_id: a.id, numero: a.lugar })}
+                <button onClick={() => setAsignando({ reserva_id: a.id, numero: a.lugar, spot_id: a.spot_id })}
                   className="rounded-xl px-3.5 py-1.5 text-xs font-black text-white hover:brightness-110" style={{ background: CANALES.fitpass.color }}>
                   Asignar
                 </button>
+              )}
+              {puedeAjustarFitpass && clase.estado === 'Activa' && (
+                <button onClick={() => soltar(a)} disabled={ajustando} title="Soltar este lugar: vuelve a estar disponible para todos"
+                  className="rounded-xl p-1.5 text-gray-300 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30"><X size={15} /></button>
               )}
             </div>
           ))}
@@ -278,10 +298,17 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
                     </p>
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-gray-500">
                       <span className="rounded-md px-1.5 py-px text-[10px] font-black" style={{ background: canal.fondo, color: canal.texto }}>{canal.label}</span>
-                      {lugar ? <span>· Lugar {lugar}</span> : null}
                       {cid ? <span>· {previas === 0 ? 'su primera clase' : `${previas} antes${ultima ? `, la última ${ultima}` : ''}`}</span> : <span>· Invitado externo</span>}
                     </p>
                   </div>
+                  {/* El lugar del cliente, en grande, para que recepción lo vea de un vistazo */}
+                  {lugar && !cancelada ? (
+                    <span className="flex h-12 min-w-12 shrink-0 flex-col items-center justify-center rounded-[13px] px-1.5 text-white" style={{ background: NEGRO }}
+                      title={`Lugar ${lugar}`}>
+                      <span className="text-[8px] font-bold uppercase leading-none tracking-widest text-white/50">Spot</span>
+                      <span className="mt-0.5 text-base font-black leading-none">{lugar}</span>
+                    </span>
+                  ) : null}
                   {cancelada ? <span className="text-[11px] italic text-gray-400">Cancelada</span>
                   : presente ? (
                     <div className="flex shrink-0 items-center gap-1">
@@ -329,6 +356,9 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
 
       <ModalAsignarFitpass lugar={asignando} clase={clase} onClose={() => setAsignando(null)}
         onListo={msg => { setAsignando(null); onFitpassCambio?.(msg) }} />
+
+      <ModalApartarLugar abierto={apartando} clase={clase} onClose={() => setApartando(false)}
+        onListo={msg => { setApartando(false); onFitpassCambio?.(msg) }} />
 
       {aCancelar && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">

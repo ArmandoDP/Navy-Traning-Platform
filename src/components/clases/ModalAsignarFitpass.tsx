@@ -8,22 +8,30 @@ import { X, Search, Check, Loader2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { backend } from '@/lib/backend'
 import { NEGRO, CANALES } from './marca'
+import MapaLugares, { LugarRoom } from './MapaLugares'
 
 const input = 'w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-gray-900 outline-none transition focus:border-gray-400 focus:bg-white'
 
 export default function ModalAsignarFitpass({ lugar, clase, onClose, onListo }:
-  { lugar: { reserva_id: string; numero?: number | null } | null; clase: any; onClose: () => void; onListo: (msg: string) => void }) {
+  { lugar: { reserva_id: string; numero?: number | string | null; spot_id?: string | null } | null; clase: any; onClose: () => void; onListo: (msg: string) => void }) {
   const [busca, setBusca] = useState('')
   const [resultados, setResultados] = useState<any[]>([])
   const [elegido, setElegido] = useState<any>(null)
   const [f, setF] = useState({ nombre: '', telefono: '', email: '', codigo: '' })
   const [guardando, setGuardando] = useState<null | 'solo' | 'llegada'>(null)
   const [error, setError] = useState<string | null>(null)
+  const [spotSel, setSpotSel] = useState<string[]>([])            // el lugar que se le da (por defecto, el apartado)
+  const [lugaresRoom, setLugaresRoom] = useState<LugarRoom[]>([])
 
   useEffect(() => {
     if (!lugar) return
     setBusca(''); setResultados([]); setElegido(null); setF({ nombre: '', telefono: '', email: '', codigo: '' }); setError(null)
+    setSpotSel(lugar.spot_id ? [lugar.spot_id] : [])
   }, [lugar])
+
+  const spotElegido = spotSel[0] || null
+  const numeroElegido = lugaresRoom.find(s => s.id === spotElegido)?.numero ?? lugar?.numero ?? null
+  const cambioLugar = !!spotElegido && spotElegido !== (lugar?.spot_id || null)
 
   // Busca a quien ya vino antes (primero los de Fitpass)
   useEffect(() => {
@@ -45,9 +53,10 @@ export default function ModalAsignarFitpass({ lugar, clase, onClose, onListo }:
     try {
       const r = await backend('/fitpass/asignar', { body: {
         reserva_id: lugar!.reserva_id, llegada,
+        ...(cambioLugar ? { spot_id: spotElegido } : {}),
         ...(elegido ? { cliente_id: elegido.id } : { nombre: f.nombre, telefono: f.telefono, email: f.email || null, codigo: f.codigo || null }),
       } })
-      onListo(`${r.cliente.nombre} ${llegada ? 'ya está en la clase' : 'tiene su lugar'}${lugar?.numero ? ` (lugar ${lugar.numero})` : ''}.`)
+      onListo(`${r.cliente.nombre} ${llegada ? 'ya está en la clase' : 'tiene su lugar'}${numeroElegido ? ` (lugar ${numeroElegido})` : ''}.`)
     } catch (e: any) { setError(e.message) }
     setGuardando(null)
   }
@@ -63,7 +72,7 @@ export default function ModalAsignarFitpass({ lugar, clase, onClose, onListo }:
               <div>
                 <h3 className="flex items-center gap-2 text-lg font-black tracking-tight">
                   <span className="grid h-7 w-7 place-items-center rounded-lg text-xs font-black" style={{ background: CANALES.fitpass.color }}>F</span>
-                  Asignar lugar{lugar.numero ? ` ${lugar.numero}` : ''} · Fitpass
+                  Asignar lugar{numeroElegido ? ` ${numeroElegido}` : ''} · Fitpass
                 </h3>
                 <p className="mt-0.5 text-xs text-white/55">{(clase?.nombre_clase || '').trim()}</p>
               </div>
@@ -105,6 +114,17 @@ export default function ModalAsignarFitpass({ lugar, clase, onClose, onListo }:
                     </div>
                   </div>
                 </>
+              )}
+              {clase?.room_id && (
+                <div>
+                  <p className="mb-1 text-xs font-bold text-gray-500">
+                    Elige el lugar{numeroElegido ? <span className="ml-1 text-gray-900">· Lugar {numeroElegido}</span> : null}
+                    {cambioLugar && lugar?.numero ? <span className="ml-1 font-medium text-gray-400">(estaba apartado el {lugar.numero})</span> : null}
+                  </p>
+                  <p className="mb-2 text-[11px] text-gray-400">Ya viene marcado el lugar apartado. Si prefieres otro, toca cualquier lugar libre del mapa.</p>
+                  <MapaLugares roomId={clase.room_id} claseId={clase.id} modo="uno" seleccion={spotSel} onCambio={setSpotSel}
+                    liberables={lugar?.spot_id ? [lugar.spot_id] : []} onCargado={setLugaresRoom} />
+                </div>
               )}
               {error && <p className="rounded-xl bg-rose-50 px-4 py-2.5 text-sm text-rose-700">{error}</p>}
             </div>
