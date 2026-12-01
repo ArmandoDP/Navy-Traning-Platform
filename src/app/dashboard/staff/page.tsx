@@ -47,7 +47,7 @@ export default function StaffPage() {
     if (primera) setCargando(true)
     const [{ data, error }, r] = await Promise.all([
       supabase.from('staff')
-        .select('id, nombre, primer_apellido, segundo_apellido, email, telefono, tipo, nivel, rol, estatus, tipo_pago, sueldo_fijo, supabase_user_id, foto_url, fecha_ingreso, sucursal_asignada_id, staff_sucursales(sucursales(id, nombre, color))')
+        .select('id, nombre, primer_apellido, segundo_apellido, email, telefono, tipo, nivel, rol, estatus, tipo_pago, sueldo_fijo, tarifa_hora, supabase_user_id, foto_url, fecha_ingreso, sucursal_asignada_id, staff_sucursales(sucursales(id, nombre, color))')
         .order('nombre'),
       backend(`/staff-admin/equipo${sucursalId ? `?sucursal_id=${sucursalId}` : ''}`)
         .catch((e: any) => { setAviso(e.message); return { personas: {} } }),

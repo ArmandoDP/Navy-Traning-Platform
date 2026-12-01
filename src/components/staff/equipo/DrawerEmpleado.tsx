@@ -25,7 +25,7 @@ interface Props {
 const VACIO = {
   nombre: '', primer_apellido: '', segundo_apellido: '', email: '', telefono: '', rfc: '',
   fecha_ingreso: '', estatus: 'Activo', tipo: '', rol: 'staff_navy', nivel: '', categorias: [] as string[],
-  sucursales_ids: [] as string[], sucursal_asignada_id: '', tipo_pago: '', sueldo_fijo: '',
+  sucursales_ids: [] as string[], sucursal_asignada_id: '', tipo_pago: '', sueldo_fijo: '', tarifa_hora: '',
   pago_en_efectivo: false, bio: '',
   contacto_emergencia_nombre: '', contacto_emergencia_relacion: '', contacto_emergencia_telefono: '',
   banco: '', clabe: '', titular: '',
@@ -79,6 +79,7 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
         sucursales_ids: (sucs.data || []).map((s: any) => s.sucursal_id),
         sucursal_asignada_id: empleado.sucursal_asignada_id || '',
         tipo_pago: empleado.tipo_pago || '', sueldo_fijo: empleado.sueldo_fijo != null ? String(empleado.sueldo_fijo) : '',
+        tarifa_hora: empleado.tarifa_hora ? String(empleado.tarifa_hora) : '',
         pago_en_efectivo: !!empleado.pago_en_efectivo, bio: empleado.bio || '',
         contacto_emergencia_nombre: empleado.contacto_emergencia_nombre || '',
         contacto_emergencia_relacion: empleado.contacto_emergencia_relacion || '',
@@ -105,6 +106,7 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
     f.sucursales_ids.length === 0 && 'al menos una sucursal',
     !emailOk(f.email) && 'un correo válido',
     !telOk(f.telefono) && 'un teléfono de 10 dígitos',
+    pago === 'Por hora' && !(Number(f.tarifa_hora) > 0) && 'el pago por hora',
   ].filter(Boolean) as string[]
 
   const toggle = (k: 'categorias' | 'sucursales_ids', v: string) => {
@@ -128,6 +130,8 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
       sucursal_asignada_id: f.sucursal_asignada_id || f.sucursales_ids[0] || null,
       tipo_pago: pago,
       sueldo_fijo: pago.startsWith('Fijo') && f.sueldo_fijo ? Number(f.sueldo_fijo) : null,
+      // La tarifa por hora solo se toca si cobra por hora (así no se pierde si alguien cambia de esquema y regresa)
+      ...(pago === 'Por hora' ? { tarifa_hora: Number(f.tarifa_hora) || 0 } : {}),
       pago_en_efectivo: f.pago_en_efectivo, bio: esCoach ? f.bio.trim() || null : null,
       contacto_emergencia_nombre: f.contacto_emergencia_nombre.trim() || null,
       contacto_emergencia_relacion: f.contacto_emergencia_relacion.trim() || null,
@@ -295,6 +299,16 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
                       <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-gray-400">$</span>
                       <input className={`${input} pl-7`} inputMode="numeric" value={f.sueldo_fijo}
                         onChange={e => set('sueldo_fijo', e.target.value.replace(/[^\d.]/g, ''))} placeholder="Del puesto" />
+                    </div>
+                  </Campo>
+                )}
+                {pago === 'Por hora' && (
+                  <Campo label="Pago por hora" ayuda="La quincena paga las horas que checó (de su entrada a su salida) por esta tarifa.">
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-gray-400">$</span>
+                      <input className={`${input} pl-7 pr-16`} inputMode="decimal" value={f.tarifa_hora}
+                        onChange={e => set('tarifa_hora', e.target.value.replace(/[^\d.]/g, ''))} placeholder="0" />
+                      <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-gray-400">por hora</span>
                     </div>
                   </Campo>
                 )}
