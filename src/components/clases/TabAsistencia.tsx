@@ -73,18 +73,37 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
     catch (e: any) { setErrorFitpass(e.message) }
     setAjustando(false)
   }
-  const soltar = async (a: any) => {
-    if (!confirm(`¿Soltar el lugar${a.lugar ? ` ${a.lugar}` : ''}? Vuelve a estar disponible para todos.`)) return
-    setAjustando(true); setErrorFitpass('')
-    try { await backend('/fitpass/soltar', { body: { reserva_id: a.id } }); onFitpassCambio?.() }
-    catch (e: any) { setErrorFitpass(e.message) }
-    setAjustando(false)
+  // Avisos de confirmación con el diseño del CRM (antes salía la ventana del navegador)
+  const [confirmar, setConfirmar] = useState<{ titulo: string; texto: string; boton: string; tono: 'rose' | 'orange'; accion: () => Promise<void> } | null>(null)
+  const [confirmando, setConfirmando] = useState(false)
+  const ejecutarConfirmacion = async () => {
+    if (!confirmar) return
+    setConfirmando(true)
+    await confirmar.accion()
+    setConfirmando(false); setConfirmar(null)
   }
-  const desasignar = async (r: any) => {
-    if (!confirm(`¿Quitar a ${r.clientes?.nombre_completo || 'esta persona'} del lugar de Fitpass? El lugar vuelve a quedar apartado.`)) return
-    try { await backend('/fitpass/desasignar', { body: { reserva_id: r.id } }); onFitpassCambio?.() }
-    catch (e: any) { setErrorFitpass(e.message) }
-  }
+
+  const soltar = (a: any) => setConfirmar({
+    titulo: `¿Soltar el lugar${a.lugar ? ` ${a.lugar}` : ''}?`,
+    texto: 'Vuelve a estar disponible para todos: la app, Wellhub y TotalPass ya lo pueden reservar.',
+    boton: 'Soltar lugar', tono: 'rose',
+    accion: async () => {
+      setAjustando(true); setErrorFitpass('')
+      try { await backend('/fitpass/soltar', { body: { reserva_id: a.id } }); onFitpassCambio?.() }
+      catch (e: any) { setErrorFitpass(e.message) }
+      setAjustando(false)
+    },
+  })
+  const desasignar = (r: any) => setConfirmar({
+    titulo: `¿Quitar a ${r.clientes?.nombre_completo || 'esta persona'} de su lugar?`,
+    texto: 'El lugar vuelve a quedar apartado para Fitpass y se borra su llegada de esta clase.',
+    boton: 'Quitar lugar', tono: 'orange',
+    accion: async () => {
+      setErrorFitpass('')
+      try { await backend('/fitpass/desasignar', { body: { reserva_id: r.id } }); onFitpassCambio?.() }
+      catch (e: any) { setErrorFitpass(e.message) }
+    },
+  })
 
   // Una reserva por cliente: si canceló y volvió a reservar, vale la activa
   // (sin memoización manual: el React Compiler de Next la hace solo)
@@ -291,10 +310,11 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
                     {presente && <span className="absolute -bottom-1 -right-1 grid h-4 w-4 place-items-center rounded-full border-2 border-white bg-emerald-500"><Check size={9} className="text-white" /></span>}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="flex items-center gap-1.5 truncate text-sm font-black text-gray-900">
-                      {nombre}
-                      {cliente?.is_founding_member && <span className="text-amber-500" title="Founding Member">★</span>}
-                      {cid && <span className="rounded-md px-1.5 py-0.5 text-[10px] font-black" style={{ background: nivel.bg, color: nivel.color }} title={nivel.ayuda}>{nivel.label}</span>}
+                    {/* Nada se corta: si no cabe en una línea, el nombre y la etiqueta bajan a la siguiente */}
+                    <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm font-black text-gray-900">
+                      <span className="min-w-0 break-words">{nombre}</span>
+                      {cliente?.is_founding_member && <span className="shrink-0 text-amber-500" title="Founding Member">★</span>}
+                      {cid && <span className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-black" style={{ background: nivel.bg, color: nivel.color }} title={nivel.ayuda}>{nivel.label}</span>}
                     </p>
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-gray-500">
                       <span className="rounded-md px-1.5 py-px text-[10px] font-black" style={{ background: canal.fondo, color: canal.texto }}>{canal.label}</span>
@@ -359,6 +379,23 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
 
       <ModalApartarLugar abierto={apartando} clase={clase} onClose={() => setApartando(false)}
         onListo={msg => { setApartando(false); onFitpassCambio?.(msg) }} />
+
+      {confirmar && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-gray-900/40" onClick={() => !confirmando && setConfirmar(null)} />
+          <motion.div initial={{ y: 12, scale: 0.97, opacity: 0 }} animate={{ y: 0, scale: 1, opacity: 1 }} className="relative w-full max-w-sm space-y-4 rounded-[22px] bg-white p-6 shadow-2xl">
+            <p className="text-base font-black text-gray-900">{confirmar.titulo}</p>
+            <p className="text-sm leading-relaxed text-gray-500">{confirmar.texto}</p>
+            <div className="flex gap-2">
+              <button onClick={() => setConfirmar(null)} disabled={confirmando} className="flex-1 rounded-xl border border-gray-200 py-2.5 text-sm font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-50">Volver</button>
+              <button onClick={ejecutarConfirmacion} disabled={confirmando}
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-bold text-white disabled:opacity-50 ${confirmar.tono === 'rose' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-orange-500 hover:bg-orange-600'}`}>
+                {confirmando && <Loader2 size={13} className="animate-spin" />} {confirmar.boton}
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
 
       {aCancelar && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">

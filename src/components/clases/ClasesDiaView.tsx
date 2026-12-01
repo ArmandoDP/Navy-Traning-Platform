@@ -7,6 +7,7 @@ interface Clase {
   estado: string; duracion_minutos: number
   staff?: { nombre: string; primer_apellido: string }
   reservas?: any[]
+  ocupadas?: number          // reservas no canceladas (lo mantiene la base en clases.espacios_ocupados)
 }
 
 interface Props {
@@ -47,7 +48,7 @@ export default function ClasesDiaView({ clases, fechaActiva }: Props) {
                   const tipo  = c.tipo_display || c.tipo_clase || 'General'
                   const color = c.color && c.color !== '#6366f1' ? c.color : (TIPO_COLORS[tipo] || TIPO_COLORS['General'])
                   const min   = new Date(c.horario).getMinutes()
-                  const reservas = c.reservas?.filter((r: any) => r.estatus !== 'Cancelada').length || 0
+                  const reservas = (c.ocupadas ?? c.reservas?.filter((r: any) => r.estatus !== 'Cancelada').length) || 0
                   const duracion = c.duracion_minutos || 60
 
                   return (

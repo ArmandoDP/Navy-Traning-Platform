@@ -22,6 +22,7 @@ interface Clase {
   publicar_wellhub?:        boolean
   staff?:                   { nombre: string; primer_apellido: string }
   reservas?:                any[]
+  ocupadas?:                number    // reservas no canceladas (lo mantiene la base en clases.espacios_ocupados)
   rooms?:                   { nombre: string; capacidad: number }
 }
 
@@ -125,7 +126,7 @@ export default function ClasesListaView({ clases, fechaActiva, onVerClase }: Pro
           ) : filtradas.map(c => {
             console.log('estado:', c.id, c.nombre_clase, c.estado, c.estado_actual)
             const hora        = new Date(c.horario).toLocaleTimeString('es-MX', { hour:'2-digit', minute:'2-digit', hour12: false })
-            const totalReservas = c.reservas?.filter((r: any) => r.estatus !== 'Cancelada').length || 0
+            const totalReservas = (c.ocupadas ?? c.reservas?.filter((r: any) => r.estatus !== 'Cancelada').length) || 0
             const tipo        = c.tipo_display || c.tipo_clase || 'General'
             const color       = getColor(tipo, c.color)
             const duracion    = c.duracion_minutos || 60

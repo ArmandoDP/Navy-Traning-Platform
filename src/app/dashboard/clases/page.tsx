@@ -50,27 +50,32 @@ export default function ClasesPage() {
   const [drawerCopiar, setDrawerCopiar] = useState(false)
   const [verEliminadas, setVerEliminadas] = useState(false)
 
-  const fetchClases = async () => {
-    setLoading(true)
+  // `silencioso`: recarga sin tapar la pantalla con "Cargando…" (antes cada acción dentro de una clase cerraba el panel
+  // y descargaba TODAS las clases con TODAS sus reservas otra vez).
+  const fetchClases = async (silencioso = false) => {
+    if (!silencioso) setLoading(true)
+    // Ya no se trae la lista de reservas de cada clase (casi 9,000 filas): la base mantiene `espacios_ocupados`
+    // (reservas no canceladas) con un trigger, y es lo único que las listas necesitan.
     let q = supabase
       .from('clases')
-      .select('*, estado_actual, wellhub_slot_id, totalpass_occurrence_uuid, publicar_wellhub, staff(nombre, primer_apellido), reservas(id, estatus), rooms(nombre, capacidad)')
+      .select('*, estado_actual, wellhub_slot_id, totalpass_occurrence_uuid, publicar_wellhub, staff(nombre, primer_apellido), rooms(nombre, capacidad)')
       .order('horario')
     if (sucursalId) q = q.eq('sucursal_id', sucursalId)
     const { data, error } = await q
-    if (!error && data) setClases(data)
+    if (!error && data) setClases(data.map((c: any) => ({ ...c, ocupadas: c.espacios_ocupados ?? 0 })))
     setLoading(false)
   }
+  const recargar = () => fetchClases(true)
 
-  useEffect(() => { fetchClases() }, [sucursalId])
+  useEffect(() => { setClases([]); fetchClases() }, [sucursalId])   // otra sucursal: sí se muestra "Cargando…"
 
   // Métricas rápidas
   const totalClases    = clases.length
   const clasesActivas  = clases.filter(c => c.estado === 'Activa').length
-  const totalReservas  = clases.reduce((a, c) => a + (c.reservas?.filter((r: any) => r.estatus !== 'Cancelada').length || 0), 0)
+  const totalReservas  = clases.reduce((a, c) => a + (c.ocupadas || 0), 0)
   const ocupacionProm  = clases.length > 0
     ? Math.round(clases.reduce((a, c) => {
-        const res = c.reservas?.filter((r: any) => r.estatus !== 'Cancelada').length || 0
+        const res = c.ocupadas || 0
         return a + (c.capacidad_max > 0 ? res / c.capacidad_max : 0)
       }, 0) / clases.length * 100)
     : 0
@@ -82,7 +87,7 @@ export default function ClasesPage() {
   }
   const tiposUnicos = [...new Set(clases.map(c => c.tipo_display || c.tipo_clase).filter(Boolean))] as string[]
 
-  if (loading) return (
+  if (loading && clases.length === 0) return (
     <div className="flex items-center justify-center h-64 text-gray-400 gap-2">
       <RefreshCw size={16} className="animate-spin"/> Cargando clases...
     </div>
@@ -213,7 +218,7 @@ export default function ClasesPage() {
       <ModalCrearClase
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
-        onSuccess={fetchClases}
+        onSuccess={recargar}
         sucursalId={sucursalId || undefined}
       />
 
@@ -222,9 +227,9 @@ export default function ClasesPage() {
         claseId={claseActivaId}
         onClose={() => {
           setClaseActivaId(null)
-          fetchClases()
+          recargar()
         }}
-        onSuccess={fetchClases}
+        onSuccess={() => { /* la lista se actualiza sola al cerrar el panel: así cada acción dentro de la clase es instantánea */ }}
       />
 
       {verEliminadas && <DrawerClasesEliminadas onClose={() => setVerEliminadas(false)} />}
@@ -233,7 +238,7 @@ export default function ClasesPage() {
         <DrawerCopiarSemana
           isOpen={drawerCopiar}
           onClose={() => setDrawerCopiar(false)}
-          onSuccess={() => { fetchClases(); setDrawerCopiar(false) }}
+          onSuccess={() => { recargar(); setDrawerCopiar(false) }}
           fechaActiva={fecha}
           sucursalId={sucursalId}
           sucursalNombre={sucursalActiva?.nombre || ''}
