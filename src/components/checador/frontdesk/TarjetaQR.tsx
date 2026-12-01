@@ -1,6 +1,7 @@
 'use client'
 // src/components/checador/frontdesk/TarjetaQR.tsx
 // La tarjeta negra con el QR de un solo uso. Ocupa todo el alto de la columna.
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { QRCodeSVG } from 'qrcode.react'
 import { NEGRO, hora } from './util'
@@ -15,6 +16,19 @@ const PASOS = [
 
 export default function TarjetaQR({ qr, ahora, ultima }: { qr: QR | null; ahora: number; ultima?: any }) {
   const quieto = useReducedMotion()
+  // Tamaño del cuadro del QR medido con JavaScript (antes era CSS "cqw/cqh", que los navegadores viejos no
+  // entienden: el cuadro quedaba en 0 y el QR no se veía en algunas computadoras)
+  const zona = useRef<HTMLDivElement>(null)
+  const [lado, setLado] = useState(280)
+  useEffect(() => {
+    const el = zona.current
+    if (!el) return
+    const medir = () => { const r = el.getBoundingClientRect(); setLado(Math.max(180, Math.floor(Math.min(r.width, r.height)))) }
+    medir()
+    if (typeof ResizeObserver === 'undefined') { window.addEventListener('resize', medir); return () => window.removeEventListener('resize', medir) }
+    const ro = new ResizeObserver(medir); ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const quedan = qr ? Math.max(0, Math.ceil((qr.expira - ahora) / 1000)) : 0
 
   return (
@@ -29,8 +43,11 @@ export default function TarjetaQR({ qr, ahora, ultima }: { qr: QR | null; ahora:
       </div>
 
       {/* El QR se ajusta al espacio que quede: siempre cuadrado */}
-      <div className="mt-4 flex min-h-[220px] flex-1 items-center justify-center [container-type:size]">
-        <div className="relative aspect-square w-[min(100cqw,100cqh)] overflow-hidden rounded-[20px] bg-white">
+      <div ref={zona} className="mt-4 flex min-h-[220px] flex-1 items-center justify-center">
+        <div className="relative overflow-hidden rounded-[20px] bg-white" style={{ width: lado, height: lado }}>
+          {!qr && (
+            <div className="absolute inset-0 grid place-items-center text-sm font-semibold text-gray-400">Generando código…</div>
+          )}
           <AnimatePresence mode="popLayout">
             {qr && (
               <motion.div key={qr.n} className="absolute inset-[6%]"

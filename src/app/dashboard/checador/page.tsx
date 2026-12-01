@@ -79,7 +79,8 @@ function Tablero({ sucursalId, nombre, operador }: { sucursalId: string; nombre:
       setQr(q => ({ url: r.url, vida: r.vida_seg, expira: Date.now() + r.vida_seg * 1000, n: (q?.n || 0) + 1 }))
       timerQr.current = setTimeout(nuevoQr, Math.max(3, r.vida_seg - 2) * 1000)
     } catch (e: any) {
-      setAviso(e.message)
+      // Si falla (sesión vencida, sin internet), se dice en pantalla y se reintenta solo
+      setAviso(e instanceof SesionRequerida ? 'Tu sesión venció: vuelve a iniciar sesión para mostrar el QR.' : `No se pudo generar el QR: ${e.message}`)
       timerQr.current = setTimeout(nuevoQr, 5000)
     }
   }, [sucursalId])
