@@ -14,8 +14,9 @@ export const CANALES: Record<string, Canal> = {
   totalpass: { clave: 'totalpass', label: 'TotalPass',     color: '#2563EB', fondo: '#DBEAFE', texto: '#1D4ED8' },
   muestra:   { clave: 'muestra',   label: 'Clase muestra', color: '#7C3AED', fondo: '#F1EAFE', texto: '#6D28D9' },
   fitpass:   { clave: 'fitpass',   label: 'Fitpass',       color: '#F97316', fondo: '#FFEDD5', texto: '#C2410C' },
+  directa:   { clave: 'directa',   label: 'Reserva directa', color: '#0D9488', fondo: '#CCFBF1', texto: '#0F766E' },
 }
-export const ORDEN_CANALES = ['navy', 'crm', 'wellhub', 'totalpass', 'fitpass', 'muestra']
+export const ORDEN_CANALES = ['navy', 'crm', 'wellhub', 'totalpass', 'fitpass', 'directa', 'muestra']
 
 export function canalDe(origen?: string | null, esMuestra?: boolean): Canal {
   const o = (origen || '').toLowerCase()
@@ -23,6 +24,7 @@ export function canalDe(origen?: string | null, esMuestra?: boolean): Canal {
   if (o === 'wellhub') return CANALES.wellhub
   if (o === 'totalpass') return CANALES.totalpass
   if (o === 'fitpass') return CANALES.fitpass
+  if (o === 'directa') return CANALES.directa
   if (o === 'crm' || o === 'sucursal' || o === 'recepción' || o === 'recepcion') return CANALES.crm
   return CANALES.navy
 }

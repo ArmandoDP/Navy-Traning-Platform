@@ -37,7 +37,7 @@ export default function MapaLugares({ roomId, claseId, seleccion, onCambio, modo
     Promise.all([
       supabase.from('rooms').select('layout, room_spots(id, numero, tipo, fila, columna, bloqueado)').eq('id', roomId).single(),
       claseId
-        ? supabase.from('reservas').select('spot_id, estatus, origen, clientes(nombre_completo)').eq('clase_id', claseId).not('spot_id', 'is', null)
+        ? supabase.from('reservas').select('spot_id, estatus, origen, nombre_externo, clientes(nombre_completo)').eq('clase_id', claseId).not('spot_id', 'is', null)
         : Promise.resolve({ data: [] as any[] }),
     ]).then(([{ data: room }, { data: res }]: any) => {
       if (!vivo) return
@@ -47,7 +47,8 @@ export default function MapaLugares({ roomId, claseId, seleccion, onCambio, modo
       const mapa: Record<string, string> = {}
       for (const r of (res as any[]) || []) {
         if (['Cancelada', 'Cancelado'].includes(r.estatus)) continue
-        mapa[r.spot_id] = r.clientes?.nombre_completo || (r.origen === 'Fitpass' ? 'Lugar apartado para Fitpass' : 'Reservado')
+        mapa[r.spot_id] = r.clientes?.nombre_completo
+          || (r.origen === 'Fitpass' ? 'Lugar apartado para Fitpass' : r.origen === 'Directa' ? `Reserva directa · ${r.nombre_externo || 'sin nota'}` : 'Reservado')
       }
       setOcupados(mapa)
       setCargando(false)

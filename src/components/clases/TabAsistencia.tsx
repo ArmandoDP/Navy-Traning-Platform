@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase'
 import { backend } from '@/lib/backend'
 import ModalAsignarFitpass from './ModalAsignarFitpass'
 import ModalApartarLugar from './ModalApartarLugar'
+import ModalReservaDirecta from './ModalReservaDirecta'
 import { NEGRO, CANALES, canalDe, iniciales } from './marca'
 
 interface Props {
@@ -60,6 +61,12 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
   const [ajustando, setAjustando] = useState(false)
   const [apartando, setApartando] = useState(false)          // ventana para apartar UN lugar eligiéndolo en el mapa
   const [errorFitpass, setErrorFitpass] = useState('')
+  const [reservandoDirecta, setReservandoDirecta] = useState(false)   // ventana de reserva directa (lugar con nota, sin cliente)
+  const [errorDirecta, setErrorDirecta] = useState('')
+
+  // Reservas directas: lugares apartados con una nota, sin cliente (no cuentan como asistentes)
+  const esDirecta = (r: any) => (r.origen || '') === 'Directa' && r.estatus !== 'Cancelada' && !r.lista_espera
+  const directas = reservas.filter(esDirecta).sort((a, b) => (a.lugar ?? 999) - (b.lugar ?? 999))
 
   // Lugares de Fitpass apartados que todavía no tienen persona
   const esApartadoFitpass = (r: any) => (r.origen || '') === 'Fitpass' && !(r.clientes?.id || r.cliente_id) && r.estatus !== 'Cancelada' && !r.lista_espera
@@ -94,6 +101,16 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
       setAjustando(false)
     },
   })
+  const quitarDirecta = (d: any) => setConfirmar({
+    titulo: `¿Liberar el lugar${d.lugar ? ` ${d.lugar}` : ''}?`,
+    texto: `Se borra la reserva directa (“${d.nombre_externo || 'sin nota'}”) y el lugar vuelve a estar disponible para todos: la app, Wellhub y TotalPass ya lo pueden reservar.`,
+    boton: 'Liberar lugar', tono: 'rose',
+    accion: async () => {
+      setErrorDirecta('')
+      try { await backend('/reserva-directa/quitar', { body: { reserva_id: d.id } }); onFitpassCambio?.() }
+      catch (e: any) { setErrorDirecta(e.message) }
+    },
+  })
   const desasignar = (r: any) => setConfirmar({
     titulo: `¿Quitar a ${r.clientes?.nombre_completo || 'esta persona'} de su lugar?`,
     texto: 'El lugar vuelve a quedar apartado para Fitpass y se borra su llegada de esta clase.',
@@ -108,7 +125,7 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
   // Una reserva por cliente: si canceló y volvió a reservar, vale la activa
   // (sin memoización manual: el React Compiler de Next la hace solo)
   const elegida = new Map<string, any>()
-  for (const r of reservas.filter(x => !x.lista_espera && !esApartadoFitpass(x))) {
+  for (const r of reservas.filter(x => !x.lista_espera && !esApartadoFitpass(x) && (x.origen || '') !== 'Directa')) {
     const clave = r.clientes?.id ? `c:${r.clientes.id}` : `r:${r.id}`
     const actual = elegida.get(clave)
     if (!actual || (actual.estatus === 'Cancelada' && r.estatus !== 'Cancelada')) elegida.set(clave, r)
@@ -278,6 +295,41 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
         </div>
       )}
 
+      {/* Reserva directa: lugares apartados con una nota, sin cliente */}
+      {(directas.length > 0 || puedeAjustarFitpass) && clase && (directas.length > 0 || clase.estado === 'Activa') && (
+        <div className="mt-3 rounded-[18px] border p-3.5" style={{ borderColor: directas.length ? '#5EEAD4' : '#E5E7EB', background: directas.length ? '#F0FDFA' : '#FFFFFF' }}>
+          <div className="flex items-center justify-between gap-2">
+            <p className="flex items-center gap-2 text-sm font-black text-gray-900">
+              <span className="grid h-6 w-6 place-items-center rounded-lg text-[11px] font-black text-white" style={{ background: CANALES.directa.color }}>R</span>
+              Reserva directa{directas.length ? ` · ${directas.length} ${directas.length === 1 ? 'lugar' : 'lugares'}` : ''}
+            </p>
+            {puedeAjustarFitpass && clase.estado === 'Activa' && (
+              <button onClick={() => setReservandoDirecta(true)} title="Aparta un lugar con una nota"
+                className="flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-black text-gray-700 hover:bg-gray-50">
+                <Plus size={12} /> Apartar lugar
+              </button>
+            )}
+          </div>
+          {directas.length === 0 && <p className="mt-1 text-[11px] text-gray-500">Aparta un lugar con una nota (para quién es o por qué).</p>}
+          {directas.map(d => (
+            <div key={d.id} className="mt-2 flex items-center gap-3 rounded-xl bg-white px-3 py-2">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] border-2 text-xs font-black" style={{ borderColor: CANALES.directa.color, color: CANALES.directa.color }}>
+                {d.lugar ?? 'R'}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-sm font-black text-teal-800">{d.nombre_externo || 'Sin nota'}</p>
+                <p className="text-[11px] text-gray-500">Reserva directa{d.lugar ? ` · lugar ${d.lugar}` : ''}</p>
+              </div>
+              {puedeAjustarFitpass && clase.estado === 'Activa' && (
+                <button onClick={() => quitarDirecta(d)} title="Liberar este lugar: vuelve a estar disponible para todos"
+                  className="rounded-xl p-1.5 text-gray-300 hover:bg-rose-50 hover:text-rose-600"><X size={15} /></button>
+              )}
+            </div>
+          ))}
+          {errorDirecta && <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{errorDirecta}</p>}
+        </div>
+      )}
+
       {reservas.length === 0 ? (
         <div className="py-16 text-center">
           <p className="font-black text-gray-900">Sin reservas</p>
@@ -379,6 +431,9 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
 
       <ModalApartarLugar abierto={apartando} clase={clase} onClose={() => setApartando(false)}
         onListo={msg => { setApartando(false); onFitpassCambio?.(msg) }} />
+
+      <ModalReservaDirecta abierto={reservandoDirecta} clase={clase} onClose={() => setReservandoDirecta(false)}
+        onListo={msg => { setReservandoDirecta(false); onFitpassCambio?.(msg) }} />
 
       {confirmar && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center p-4">
