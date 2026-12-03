@@ -52,6 +52,8 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
   const [ahora,         setAhora]         = useState(Date.now())
   const puedeEditar   = ['direccion', 'gerente'].includes(staff?.rol || '')                // editar: dirección y gerentes
   const puedeCancelar = ['direccion', 'gerente', 'staff_navy'].includes(staff?.rol || '')  // cancelar: también recepción
+  // Lugares de Fitpass (apartar, elegir lugar y asignar): dirección, gerentes y recepción (staff_navy). Igual que en el backend.
+  const puedeFitpass = ['direccion', 'gerente', 'staff_navy'].includes(staff?.rol || '')
   const esAdmin = puedeCancelar
   const yaCargo = useRef(false)
 
@@ -534,7 +536,7 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
               onAgregar={puedeAgregar ? () => setModalAgregar(true) : undefined}
               llegoTarde={clase?.horario ? faseDeClase(clase.horario).fase === 'tarde' : false}
               clase={clase}
-              puedeAjustarFitpass={puedeEditar}
+              puedeAjustarFitpass={puedeFitpass}
               onFitpassCambio={(msg?: string) => { fetchData(); onSuccess(); if (msg) { setToastMsg(msg); setToast(true) } }}
             />
           )}

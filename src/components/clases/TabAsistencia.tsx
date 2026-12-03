@@ -3,10 +3,11 @@
 // Se actualiza en vivo (el drawer escucha los cambios y le pasa las reservas nuevas).
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Search, Check, UserX, XCircle, Loader2, UserPlus, HelpCircle, Minus, Plus, Undo2 } from 'lucide-react'
+import { Search, Check, UserX, XCircle, Loader2, UserPlus, HelpCircle, Minus, Plus, Undo2, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { backend } from '@/lib/backend'
 import ModalAsignarFitpass from './ModalAsignarFitpass'
+import ModalApartarLugar from './ModalApartarLugar'
 import { NEGRO, CANALES, canalDe, iniciales } from './marca'
 
 interface Props {
@@ -55,8 +56,9 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
   const [aCancelar, setACancelar] = useState<any>(null)
   const [cancelando, setCancelando] = useState(false)
   const [errorCancelar, setErrorCancelar] = useState('')
-  const [asignando, setAsignando] = useState<{ reserva_id: string; numero?: number | null } | null>(null)
+  const [asignando, setAsignando] = useState<{ reserva_id: string; numero?: number | string | null; spot_id?: string | null } | null>(null)
   const [ajustando, setAjustando] = useState(false)
+  const [apartando, setApartando] = useState(false)          // ventana para apartar UN lugar eligiéndolo en el mapa
   const [errorFitpass, setErrorFitpass] = useState('')
 
   // Lugares de Fitpass apartados que todavía no tienen persona
@@ -71,11 +73,37 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
     catch (e: any) { setErrorFitpass(e.message) }
     setAjustando(false)
   }
-  const desasignar = async (r: any) => {
-    if (!confirm(`¿Quitar a ${r.clientes?.nombre_completo || 'esta persona'} del lugar de Fitpass? El lugar vuelve a quedar apartado.`)) return
-    try { await backend('/fitpass/desasignar', { body: { reserva_id: r.id } }); onFitpassCambio?.() }
-    catch (e: any) { setErrorFitpass(e.message) }
+  // Avisos de confirmación con el diseño del CRM (antes salía la ventana del navegador)
+  const [confirmar, setConfirmar] = useState<{ titulo: string; texto: string; boton: string; tono: 'rose' | 'orange'; accion: () => Promise<void> } | null>(null)
+  const [confirmando, setConfirmando] = useState(false)
+  const ejecutarConfirmacion = async () => {
+    if (!confirmar) return
+    setConfirmando(true)
+    await confirmar.accion()
+    setConfirmando(false); setConfirmar(null)
   }
+
+  const soltar = (a: any) => setConfirmar({
+    titulo: `¿Soltar el lugar${a.lugar ? ` ${a.lugar}` : ''}?`,
+    texto: 'Vuelve a estar disponible para todos: la app, Wellhub y TotalPass ya lo pueden reservar.',
+    boton: 'Soltar lugar', tono: 'rose',
+    accion: async () => {
+      setAjustando(true); setErrorFitpass('')
+      try { await backend('/fitpass/soltar', { body: { reserva_id: a.id } }); onFitpassCambio?.() }
+      catch (e: any) { setErrorFitpass(e.message) }
+      setAjustando(false)
+    },
+  })
+  const desasignar = (r: any) => setConfirmar({
+    titulo: `¿Quitar a ${r.clientes?.nombre_completo || 'esta persona'} de su lugar?`,
+    texto: 'El lugar vuelve a quedar apartado para Fitpass y se borra su llegada de esta clase.',
+    boton: 'Quitar lugar', tono: 'orange',
+    accion: async () => {
+      setErrorFitpass('')
+      try { await backend('/fitpass/desasignar', { body: { reserva_id: r.id } }); onFitpassCambio?.() }
+      catch (e: any) { setErrorFitpass(e.message) }
+    },
+  })
 
   // Una reserva por cliente: si canceló y volvió a reservar, vale la activa
   // (sin memoización manual: el React Compiler de Next la hace solo)
@@ -206,7 +234,14 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
             </p>
             <div className="flex items-center gap-2">
               {fitpassTotal > 0 && <span className="text-[11px] text-gray-500">{fitpassTotal - apartados.length} {fitpassTotal - apartados.length === 1 ? 'asignado' : 'asignados'} · {apartados.length} {apartados.length === 1 ? 'libre' : 'libres'}</span>}
-              {puedeAjustarFitpass && clase.estado === 'Activa' && (
+              {puedeAjustarFitpass && clase.estado === 'Activa' && clase.room_id && (
+                <button onClick={() => setApartando(true)} title="Elige en el mapa el lugar que quieres apartar para Fitpass"
+                  className="flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-black text-gray-700 hover:bg-gray-50">
+                  <Plus size={12} /> Apartar lugar
+                </button>
+              )}
+              {/* Solo para clases sin salón (no tienen mapa): el contador de siempre */}
+              {puedeAjustarFitpass && clase.estado === 'Activa' && !clase.room_id && (
                 <div className="flex items-center overflow-hidden rounded-lg border border-gray-200 bg-white">
                   <button onClick={() => ajustarFitpass(fitpassTotal - 1)} disabled={ajustando || apartados.length === 0} title="Quitar un lugar apartado"
                     className="px-2 py-1 text-gray-500 hover:bg-gray-50 disabled:opacity-30"><Minus size={12} /></button>
@@ -228,10 +263,14 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
                 <p className="text-[11px] text-gray-500">Apartado para Fitpass{a.lugar ? ` · lugar ${a.lugar}` : ''}</p>
               </div>
               {clase.estado === 'Activa' && (
-                <button onClick={() => setAsignando({ reserva_id: a.id, numero: a.lugar })}
+                <button onClick={() => setAsignando({ reserva_id: a.id, numero: a.lugar, spot_id: a.spot_id })}
                   className="rounded-xl px-3.5 py-1.5 text-xs font-black text-white hover:brightness-110" style={{ background: CANALES.fitpass.color }}>
                   Asignar
                 </button>
+              )}
+              {puedeAjustarFitpass && clase.estado === 'Activa' && (
+                <button onClick={() => soltar(a)} disabled={ajustando} title="Soltar este lugar: vuelve a estar disponible para todos"
+                  className="rounded-xl p-1.5 text-gray-300 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30"><X size={15} /></button>
               )}
             </div>
           ))}
@@ -271,17 +310,25 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
                     {presente && <span className="absolute -bottom-1 -right-1 grid h-4 w-4 place-items-center rounded-full border-2 border-white bg-emerald-500"><Check size={9} className="text-white" /></span>}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="flex items-center gap-1.5 truncate text-sm font-black text-gray-900">
-                      {nombre}
-                      {cliente?.is_founding_member && <span className="text-amber-500" title="Founding Member">★</span>}
-                      {cid && <span className="rounded-md px-1.5 py-0.5 text-[10px] font-black" style={{ background: nivel.bg, color: nivel.color }} title={nivel.ayuda}>{nivel.label}</span>}
+                    {/* Nada se corta: si no cabe en una línea, el nombre y la etiqueta bajan a la siguiente */}
+                    <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm font-black text-gray-900">
+                      <span className="min-w-0 break-words">{nombre}</span>
+                      {cliente?.is_founding_member && <span className="shrink-0 text-amber-500" title="Founding Member">★</span>}
+                      {cid && <span className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-black" style={{ background: nivel.bg, color: nivel.color }} title={nivel.ayuda}>{nivel.label}</span>}
                     </p>
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-gray-500">
                       <span className="rounded-md px-1.5 py-px text-[10px] font-black" style={{ background: canal.fondo, color: canal.texto }}>{canal.label}</span>
-                      {lugar ? <span>· Lugar {lugar}</span> : null}
                       {cid ? <span>· {previas === 0 ? 'su primera clase' : `${previas} antes${ultima ? `, la última ${ultima}` : ''}`}</span> : <span>· Invitado externo</span>}
                     </p>
                   </div>
+                  {/* El lugar del cliente, en grande, para que recepción lo vea de un vistazo */}
+                  {lugar && !cancelada ? (
+                    <span className="flex h-12 min-w-12 shrink-0 flex-col items-center justify-center rounded-[13px] px-1.5 text-white" style={{ background: NEGRO }}
+                      title={`Lugar ${lugar}`}>
+                      <span className="text-[8px] font-bold uppercase leading-none tracking-widest text-white/50">Spot</span>
+                      <span className="mt-0.5 text-base font-black leading-none">{lugar}</span>
+                    </span>
+                  ) : null}
                   {cancelada ? <span className="text-[11px] italic text-gray-400">Cancelada</span>
                   : presente ? (
                     <div className="flex shrink-0 items-center gap-1">
@@ -329,6 +376,26 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
 
       <ModalAsignarFitpass lugar={asignando} clase={clase} onClose={() => setAsignando(null)}
         onListo={msg => { setAsignando(null); onFitpassCambio?.(msg) }} />
+
+      <ModalApartarLugar abierto={apartando} clase={clase} onClose={() => setApartando(false)}
+        onListo={msg => { setApartando(false); onFitpassCambio?.(msg) }} />
+
+      {confirmar && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-gray-900/40" onClick={() => !confirmando && setConfirmar(null)} />
+          <motion.div initial={{ y: 12, scale: 0.97, opacity: 0 }} animate={{ y: 0, scale: 1, opacity: 1 }} className="relative w-full max-w-sm space-y-4 rounded-[22px] bg-white p-6 shadow-2xl">
+            <p className="text-base font-black text-gray-900">{confirmar.titulo}</p>
+            <p className="text-sm leading-relaxed text-gray-500">{confirmar.texto}</p>
+            <div className="flex gap-2">
+              <button onClick={() => setConfirmar(null)} disabled={confirmando} className="flex-1 rounded-xl border border-gray-200 py-2.5 text-sm font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-50">Volver</button>
+              <button onClick={ejecutarConfirmacion} disabled={confirmando}
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-bold text-white disabled:opacity-50 ${confirmar.tono === 'rose' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-orange-500 hover:bg-orange-600'}`}>
+                {confirmando && <Loader2 size={13} className="animate-spin" />} {confirmar.boton}
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
 
       {aCancelar && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">

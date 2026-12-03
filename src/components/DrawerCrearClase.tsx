@@ -10,8 +10,9 @@ import { logActividad } from '@/lib/log-actividad'
 import { useAuth } from '@/context/AuthContext'
 import ModalGestionNombresClase from '@/components/clases/ModalGestionNombresClase'
 import { NEGRO, CANALES } from '@/components/clases/marca'
+import MapaLugares from '@/components/clases/MapaLugares'
 
-interface Coach    { id: string; nombre: string; primer_apellido: string; nivel?: string | null }
+interface Coach   { id: string; nombre: string; primer_apellido: string; nivel?: string | null }
 interface Sucursal { id: string; nombre: string }
 interface Room     { id: string; nombre: string; capacidad: number }
 
@@ -41,13 +42,15 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
   const [coaches,         setCoaches]         = useState<Coach[]>([])
   const [sucursales,      setSucursales]      = useState<Sucursal[]>([])
   const [rooms,           setRooms]           = useState<Room[]>([])
-  const [spots,           setSpots]           = useState<{ numero: number; bloqueado: boolean }[]>([])
+  const [spots,           setSpots]           = useState<{ id: string; numero: number | string; bloqueado: boolean }[]>([])
   const [opcionesNombres, setOpcionesNombres] = useState<string[]>([])
   const [modalGestion,    setModalGestion]    = useState(false)
   const [sucursal,        setSucursal]        = useState(sucursalId || '')
   const [form,            setForm]            = useState({ ...VACIO })
   const [conFitpass,      setConFitpass]      = useState(false)
-  const [lugaresFitpass,  setLugaresFitpass]  = useState(2)
+  const [lugaresFitpass,  setLugaresFitpass]  = useState(1)                // solo para salones SIN mapa de lugares
+  const [fitpassSel,      setFitpassSel]      = useState<string[]>([])      // ids de los lugares que se apartan (se eligen en el mapa; empieza vacío)
+  const [spotsListos,     setSpotsListos]     = useState(false)             // ya se consultaron los lugares del salón elegido
   const [choque,          setChoque]          = useState<any>(null)
   const [repetida,        setRepetida]        = useState<any>(null)
   const [creando,         setCreando]         = useState(false)
@@ -67,7 +70,7 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
   useEffect(() => {
     if (!isOpen) return
     setSucursal(sucursalId || ''); setForm({ ...VACIO }); setResultado(null); setError(''); setChoque(null)
-    setConFitpass(false); setLugaresFitpass(2)
+    setConFitpass(false); setLugaresFitpass(1); setFitpassSel([])
     cargarCatalogos()
     Promise.all([
       supabase.from('staff').select('id, nombre, primer_apellido, nivel').eq('tipo', 'Coach').eq('estatus', 'Activo').order('nombre'),
@@ -84,10 +87,10 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
 
   // Lugares del room (para mostrar cuáles se apartan para Fitpass)
   useEffect(() => {
-    setSpots([])
+    setSpots([]); setFitpassSel([]); setSpotsListos(false)      // otro salón = otros lugares: se vuelve a elegir
     if (!form.room_id) return
-    supabase.from('room_spots').select('numero, bloqueado').eq('room_id', form.room_id).order('numero')
-      .then(({ data }: any) => setSpots(data || []))
+    supabase.from('room_spots').select('id, numero, bloqueado, tipo').eq('room_id', form.room_id).order('numero')
+      .then(({ data }: any) => { setSpots((data || []).filter((s: any) => !['Coach', 'Entrada'].includes(s.tipo))); setSpotsListos(true) })
   }, [form.room_id])
 
   const room   = rooms.find(r => r.id === form.room_id)
@@ -96,9 +99,10 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
   const fin    = inicio ? new Date(inicio.getTime() + form.duracion_minutos * 60000) : null
   const enPasado   = !!inicio && inicio.getTime() < Date.now()
   const cupoExcede = !!room && form.capacidad_max > room.capacidad
-  const fitpass    = conFitpass ? Math.min(lugaresFitpass, form.capacidad_max) : 0
   const libresSpots = spots.filter(s => !s.bloqueado)
-  const numerosFitpass = new Set(libresSpots.slice(-fitpass).map(s => s.numero))
+  const hayMapa    = libresSpots.length > 0
+  // Con mapa, cuenta SOLO los lugares que se tocaron en él (empieza en 0, nada se aparta solo); sin mapa, el contador
+  const fitpass    = !conFitpass ? 0 : Math.min(hayMapa ? fitpassSel.length : lugaresFitpass, form.capacidad_max)
 
   useEffect(() => {
     setChoque(null)
@@ -135,6 +139,7 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
   const faltan = [
     !form.nombre_clase.trim() && 'nombre', !sucursal && 'sucursal', !form.room_id && 'room',
     !form.fecha && 'fecha', !form.hora && 'hora', form.capacidad_max < 1 && 'cupo',
+    conFitpass && form.room_id && hayMapa && fitpassSel.length === 0 && 'lugares de Fitpass en el mapa (o apaga la opción)',
   ].filter(Boolean) as string[]
   const puedeCrear = faltan.length === 0 && !enPasado && !cupoExcede && !creando && !repetida && fitpass < form.capacidad_max + 1
 
@@ -162,7 +167,7 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
     // 1. Lugares de Fitpass (antes de publicar, para que las plataformas ya los vean ocupados)
     let fp: Resultado | null = null
     if (fitpass > 0) {
-      fp = await backend('/fitpass/apartar', { body: { clase_id: clase.id, lugares: fitpass } })
+      fp = await backend('/fitpass/apartar', { body: { clase_id: clase.id, lugares: fitpass, ...(hayMapa ? { spots: fitpassSel.slice(0, fitpass) } : {}) } })
         .then(() => ({ estado: 'ok' as const })).catch((x: any) => ({ estado: 'error' as const, mensaje: x.message }))
     }
 
@@ -345,24 +350,29 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
                     <AnimatePresence initial={false}>
                       {conFitpass && (
                         <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="space-y-3 overflow-hidden">
-                          <div className="flex flex-wrap items-center gap-3">
-                            <Contador valor={lugaresFitpass} paso={1} min={1} onCambio={v => setLugaresFitpass(Math.min(v, Math.max(1, form.capacidad_max)))} sufijo="lugares" />
-                            <p className="text-xs text-gray-500">Quedan <b className="text-gray-900">{Math.max(0, form.capacidad_max - fitpass)}</b> para Navy, Wellhub y TotalPass</p>
-                          </div>
-                          {libresSpots.length > 0 ? (
+                          {hayMapa ? (
                             <>
-                              <div className="flex flex-wrap gap-1">
-                                {libresSpots.slice(0, Math.max(form.capacidad_max, fitpass)).map(s => {
-                                  const fp = numerosFitpass.has(s.numero)
-                                  return (
-                                    <motion.span key={s.numero} layout className="grid h-7 w-7 place-items-center rounded-lg text-[11px] font-black transition"
-                                      style={fp ? { background: CANALES.fitpass.color, color: '#fff' } : { background: '#F4F5F7', color: '#9CA3AF' }}>{s.numero}</motion.span>
-                                  )
-                                })}
-                              </div>
-                              <p className="text-[11px] text-gray-400">Se apartan solos los últimos lugares libres del room.</p>
+                              <p className="text-xs text-gray-500">
+                                <b className="text-gray-900">{fitpass}</b> {fitpass === 1 ? 'lugar apartado' : 'lugares apartados'} · Quedan <b className="text-gray-900">{Math.max(0, form.capacidad_max - fitpass)}</b> para Navy, Wellhub y TotalPass
+                              </p>
+                              <MapaLugares roomId={form.room_id} seleccion={fitpassSel} max={form.capacidad_max}
+                                onCambio={ids => setFitpassSel(ids)} />
+                              <p className="text-[11px] text-gray-400">Toca en el mapa los lugares que quieres apartar. Recepción elige después el lugar exacto cuando llegue la persona.</p>
                             </>
-                          ) : form.room_id ? <p className="text-[11px] text-gray-400">Este room no tiene mapa de lugares: se apartan sin número.</p> : null}
+                          ) : !form.room_id ? (
+                            <p className="rounded-xl bg-gray-50 p-3 text-xs text-gray-500">Elige primero el room: aquí aparecerá el mapa para tocar los lugares que quieres apartar.</p>
+                          ) : !spotsListos ? (
+                            <p className="py-3 text-center text-xs text-gray-400">Cargando los lugares del room…</p>
+                          ) : (
+                            <>
+                              {/* Solo salones sin mapa de lugares: no hay dónde elegir, se aparta por cantidad */}
+                              <div className="flex flex-wrap items-center gap-3">
+                                <Contador valor={lugaresFitpass} paso={1} min={1} onCambio={v => setLugaresFitpass(Math.min(v, Math.max(1, form.capacidad_max)))} sufijo="lugares" />
+                                <p className="text-xs text-gray-500">Quedan <b className="text-gray-900">{Math.max(0, form.capacidad_max - fitpass)}</b> para Navy, Wellhub y TotalPass</p>
+                              </div>
+                              <p className="text-[11px] text-gray-400">Este room no tiene mapa de lugares: se apartan sin número.</p>
+                            </>
+                          )}
                         </motion.div>
                       )}
                     </AnimatePresence>

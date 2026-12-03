@@ -31,7 +31,8 @@ export default function PasoSpot({ clase, guardando, onConfirmar, onBack }: Prop
 
       const { data: reservas } = await supabase.from('reservas')
         .select('spot_id').eq('clase_id', clase.claseId)
-        .in('estatus', ['Confirmada', 'Asistida'])
+        // Ocupado = cualquier reserva que no esté cancelada: también quien ya llegó ('Asistió'), los No Show y los lugares apartados de Fitpass
+        .not('estatus', 'in', '("Cancelada","Cancelado")')
         .not('spot_id', 'is', null)
 
       setLayoutCeldas(Array.isArray(room?.layout) ? room.layout : [])
