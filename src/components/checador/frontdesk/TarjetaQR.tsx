@@ -1,6 +1,7 @@
 'use client'
 // src/components/checador/frontdesk/TarjetaQR.tsx
 // La tarjeta negra con el QR de un solo uso. Ocupa todo el alto de la columna.
+// Escanear = registrado (sin confirmación de Front Desk).
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { QRCodeSVG } from 'qrcode.react'
@@ -9,9 +10,9 @@ import { NEGRO, hora } from './util'
 export type QR = { url: string; vida: number; expira: number; n: number }
 
 const PASOS = [
-  'Abre la cámara de tu celular y apunta al código',
-  'Se abre tu checador con tu sesión de Navy',
-  'Front Desk confirma que eres tú',
+  'Abre la app de Navy (o la cámara de tu celular) y apunta al código',
+  'Listo: tu entrada queda registrada al instante',
+  'Al irte, escanea otra vez para tu salida (o se cierra sola)',
 ]
 
 export default function TarjetaQR({ qr, ahora, ultima }: { qr: QR | null; ahora: number; ultima?: any }) {
@@ -89,7 +90,7 @@ export default function TarjetaQR({ qr, ahora, ultima }: { qr: QR | null; ahora:
               <p className="text-[11px] text-white/60">Última entrada</p>
               <b className="block truncate text-sm">{ultima.nombre} · {hora(ultima.hora)}</b>
             </div>
-            <span className="text-[11px] font-extrabold text-emerald-400">Confirmada</span>
+            <span className="text-[11px] font-extrabold text-emerald-400">Registrada ✓</span>
           </motion.div>
         )}
       </AnimatePresence>

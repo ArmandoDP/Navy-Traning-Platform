@@ -1,7 +1,7 @@
 'use client'
 // src/app/c/page.tsx
 // "Mi día" del coach / staff en el celular: a dónde llega después de iniciar sesión
-// y donde puede ver su estado y su día sin escanear.
+// y donde puede ver su estado y su día sin escanear. (Sin confirmación de Front Desk: escanear = registrado.)
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { AnimatePresence } from 'framer-motion'
@@ -27,10 +27,9 @@ export default function MiDiaPage() {
       }
     }
     cargar()
-    // Si está esperando confirmación, se actualiza más seguido
-    const t = setInterval(cargar, datos?.estado === 'pendiente' ? 2000 : 30000)
+    const t = setInterval(cargar, 30000)
     return () => { vivo = false; clearInterval(t) }
-  }, [datos?.estado])
+  }, [])
 
   return (
     <main className="min-h-[100dvh] w-full overflow-hidden" style={{ background: C.fondo, color: C.texto }}>
@@ -42,7 +41,7 @@ export default function MiDiaPage() {
               <Icono color={C.espera} tipo="llave" />
               <h1 className="mt-10 text-center text-2xl font-black tracking-tight">Inicia sesión una vez</h1>
               <p className="mt-3 text-center" style={{ color: C.suave }}>
-                Entra con tu correo de Navy en este navegador. Después solo escaneas el QR de Front Desk.
+                Entra con tu correo de Navy en este navegador. Después solo escaneas el QR de la sucursal.
               </p>
               <button onClick={() => { localStorage.setItem('navy_despues_login', '/c'); router.push('/login') }}
                 className="mt-8 w-full rounded-2xl py-4 text-base font-bold transition active:scale-[0.98]"
@@ -66,26 +65,16 @@ export default function MiDiaPage() {
             </Centro>
           )}
 
-          {sesion && !error && datos && datos.estado === 'pendiente' && (
-            <Centro key="pendiente">
-              <Anillo color={C.espera} letra={(datos.nombre || '?').charAt(0)} radar />
-              <h1 className="mt-12 text-center text-2xl font-black tracking-tight">Esperando a Front Desk</h1>
-              <p className="mt-2 text-center" style={{ color: C.suave }}>
-                Tu entrada en {datos.sucursal} ya está registrada. En cuanto te confirmen, aquí aparece tu día.
-              </p>
-            </Centro>
-          )}
-
           {sesion && !error && datos && datos.adentro && (
             <Bienvenida key="dia" datos={datos} conPalomita={false} />
           )}
 
-          {sesion && !error && datos && !datos.adentro && datos.estado !== 'pendiente' && (
+          {sesion && !error && datos && !datos.adentro && (
             <Centro key="fuera">
               <Icono color={C.espera} tipo="qr" />
               <h1 className="mt-10 text-center text-3xl font-black tracking-tight">Hola, {datos.nombre}</h1>
               <p className="mt-3 text-center" style={{ color: C.suave }}>
-                Para registrar tu entrada, escanea el QR de la pantalla de Front Desk con la cámara de tu celular.
+                Para registrar tu entrada, escanea el QR de la pantalla de la sucursal con la cámara de tu celular.
               </p>
             </Centro>
           )}
