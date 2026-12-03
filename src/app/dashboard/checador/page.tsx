@@ -1,8 +1,8 @@
 'use client'
 // src/app/dashboard/checador/page.tsx
-// Checador de staff: tablero de la sucursal para Front Desk + QR de un solo uso
-// + pop-up para confirmar a quien acaba de escanear. Todo cabe en la ventana:
-// las listas se desplazan por dentro.
+// Checador de staff: la pantalla que se queda abierta en la compu de la sucursal.
+// QR de un solo uso (cambia solo) + tablero del día. Escanear = registrado: ya no hay que confirmar a nadie.
+// Todo cabe en la ventana: las listas se desplazan por dentro.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { RefreshCw } from 'lucide-react'
@@ -13,7 +13,6 @@ import Alertas from '@/components/checador/frontdesk/Alertas'
 import ClasesHoy from '@/components/checador/frontdesk/ClasesHoy'
 import AdentroAhora from '@/components/checador/frontdesk/AdentroAhora'
 import Movimientos from '@/components/checador/frontdesk/Movimientos'
-import FichaConfirmacion from '@/components/checador/frontdesk/FichaConfirmacion'
 import { Kpi } from '@/components/checador/frontdesk/ui'
 import { MOTIVOS_SISTEMA, TZ } from '@/components/checador/frontdesk/util'
 
@@ -25,7 +24,7 @@ export default function ChecadorPage() {
   const [permitido, setPermitido] = useState<boolean | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [misSucursales, setMisSucursales] = useState<string[]>([])
-  const [operador, setOperador] = useState('')
+  const [, setOperador] = useState('')
 
   useEffect(() => {
     backend('/checador/sucursales')
@@ -43,7 +42,7 @@ export default function ChecadorPage() {
   if (!sucursalId) return <Aviso titulo="Elige la sucursal de esta computadora" texto="Usa el selector de sucursal de arriba. El QR que se muestre solo sirve para esa sucursal." />
   if (!misSucursales.includes(sucursalId)) return <Aviso titulo={`No tienes acceso al checador de ${sucursalActiva?.nombre || 'esta sucursal'}`} texto="Elige una de tus sucursales en el selector de arriba." />
 
-  return <Tablero key={sucursalId} sucursalId={sucursalId} nombre={sucursalActiva?.nombre || ''} operador={operador} />
+  return <Tablero key={sucursalId} sucursalId={sucursalId} nombre={sucursalActiva?.nombre || ''} />
 }
 
 function Aviso({ titulo, texto }: { titulo: string; texto: string }) {
@@ -60,9 +59,8 @@ function Aviso({ titulo, texto }: { titulo: string; texto: string }) {
 
 // ══════════════════════════════════════════════════════════════════════════════
 
-function Tablero({ sucursalId, nombre, operador }: { sucursalId: string; nombre: string; operador: string }) {
+function Tablero({ sucursalId, nombre }: { sucursalId: string; nombre: string }) {
   const [qr, setQr] = useState<QR | null>(null)
-  const [pend, setPend] = useState<any[]>([])
   const [tab, setTab] = useState<any>(null)
   const [ahora, setAhora] = useState(Date.now())
   const [aviso, setAviso] = useState<string | null>(null)
@@ -91,14 +89,13 @@ function Tablero({ sucursalId, nombre, operador }: { sucursalId: string; nombre:
 
   useEffect(() => { nuevoQr(); return () => { if (timerQr.current) clearTimeout(timerQr.current) } }, [nuevoQr])
 
-  // Cada 2 s: quién espera confirmación. Si hubo un movimiento nuevo: QR nuevo y tablero al día.
+  // Cada 2 s: ¿alguien checó? Si hubo un movimiento nuevo: QR nuevo y tablero al día.
   useEffect(() => {
     let vivo = true
     const revisar = async () => {
       try {
         const d = await backend(`/checador/pendientes?sucursal_id=${sucursalId}`)
         if (!vivo) return
-        setPend(d.por_confirmar || [])
         if (marca.current !== null && d.ultimo_movimiento !== marca.current) { nuevoQr(); cargarTablero() }
         marca.current = d.ultimo_movimiento
       } catch {}
@@ -111,14 +108,6 @@ function Tablero({ sucursalId, nombre, operador }: { sucursalId: string; nombre:
 
   useEffect(() => { const t = setInterval(() => setAhora(Date.now()), 1000); return () => clearInterval(t) }, [])
   useEffect(() => { if (!aviso) return; const t = setTimeout(() => setAviso(null), 5000); return () => clearTimeout(t) }, [aviso])
-
-  const resolver = async (id: string, accion: 'confirmar' | 'rechazar', motivo?: string) => {
-    try {
-      await backend('/checador/confirmar', { body: { checada_id: id, accion, motivo } })
-      setPend(p => p.filter(x => x.id !== id))
-      cargarTablero()
-    } catch (e: any) { setAviso(e.message) }
-  }
 
   const fecha = new Date(ahora).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', timeZone: TZ }).replace(',', '')
   const [hh, mm, ss] = new Date(ahora).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: false, timeZone: TZ }).split(':')
@@ -164,20 +153,6 @@ function Tablero({ sucursalId, nombre, operador }: { sucursalId: string; nombre:
           </div>
         </section>
       </div>
-
-      {/* Pop-up de confirmación */}
-      <AnimatePresence>
-        {pend.length > 0 && (
-          <motion.div className="fixed inset-0 z-[70] grid place-items-center bg-gray-900/40 p-4 backdrop-blur-[3px]"
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <AnimatePresence mode="wait">
-              <FichaConfirmacion key={pend[0].id} f={pend[0]} total={pend.length} operador={operador}
-                onConfirmar={() => resolver(pend[0].id, 'confirmar')}
-                onRechazar={(m: string) => resolver(pend[0].id, 'rechazar', m)} />
-            </AnimatePresence>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       <AnimatePresence>
         {aviso && (

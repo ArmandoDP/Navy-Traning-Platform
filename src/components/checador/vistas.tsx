@@ -299,7 +299,7 @@ export function ClasesCoach({ clases, quincena }: { clases: any[]; quincena?: an
         <div className="rounded-[26px] p-6 text-white" style={{ background: NEGRO_NAVY }}>
           <p className="text-[11px] font-semibold tracking-wide text-white/60">HOY</p>
           <p className="mt-2 text-2xl font-black">Terminaste tus clases de hoy</p>
-          <p className="mt-1 text-sm text-white/70">Recuerda checar tu salida en Front Desk.</p>
+          <p className="mt-1 text-sm text-white/70">Al irte, escanea el QR otra vez para tu salida (o se cierra sola).</p>
         </div>
       )}
 
@@ -390,7 +390,7 @@ export function DiaStaff({ turno, clases, quincena, sucursal }: { turno: any; cl
             </div>
           </>
         ) : (
-          <p className="mt-3 text-sm text-white/70">Entraste a las {hora(turno?.entrada)}. No tienes horario capturado hoy: recuerda checar tu salida.</p>
+          <p className="mt-3 text-sm text-white/70">Entraste a las {hora(turno?.entrada)}. No tienes horario capturado hoy: al irte, escanea el QR otra vez.</p>
         )}
       </motion.div>
 
