@@ -275,13 +275,61 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
     })
   }
 
+  // Publicar la clase en una plataforma. Siempre termina (con tiempo límite) y siempre avisa qué pasó:
+  // antes, si fallaba o tardaba, el botón se quedaba cargando sin decir nada y hasta se registraba como "publicada".
+  const publicarEnPlataforma = async (
+    plataforma: 'Wellhub' | 'TotalPass',
+    pedir: (senal: AbortSignal) => Promise<Response>,
+    leerError: (res: Response) => Promise<string>,
+    despuesDeOk: () => Promise<void>,
+    setPublicando: (v: boolean) => void,
+    setExito: (v: boolean) => void,
+  ) => {
+    setPublicando(true)
+    const control = new AbortController()
+    const limite = setTimeout(() => control.abort(), 45000)
+    let ok = false
+    let motivo = ''
+    try {
+      const res = await pedir(control.signal)
+      if (res.ok) ok = true
+      else motivo = await leerError(res)
+    } catch (e: any) {
+      motivo = e?.name === 'AbortError'
+        ? `${plataforma} tardó demasiado en responder (más de 45 segundos). Revisa tu conexión y vuelve a intentarlo.`
+        : `No se pudo conectar para publicar en ${plataforma}. Revisa tu conexión e inténtalo de nuevo.`
+    } finally {
+      clearTimeout(limite)
+    }
+
+    if (ok) {
+      try { await despuesDeOk() } catch (e) { console.error(`Publicada en ${plataforma}, pero no se pudo actualizar la ficha:`, e) }
+      await fetchData()
+      setExito(true)
+      setTimeout(() => setExito(false), 3000)
+      setToastMsg(`Clase publicada en ${plataforma}.`); setToast(true)
+      await logActividad({
+        tipo:        `clase_publicada_${plataforma.toLowerCase()}`,
+        descripcion: `${staff?.nombre} ${staff?.primer_apellido} publicó "${clase?.nombre_clase}" en ${plataforma}`,
+        tabla:       'clases',
+        accion:      'UPDATE',
+        metadata:    { clase_id: claseId, nombre: clase?.nombre_clase, horario: clase?.horario },
+        sucursal_id: clase?.sucursal_id,
+        staff_id:    staff?.id,
+      })
+    } else {
+      setToastMsg(`No se pudo publicar en ${plataforma}: ${motivo || 'error desconocido'}`); setToastError(true)
+    }
+    setPublicando(false)
+  }
+
   const handlePublicarWellhub = async () => {
     if (!clase || !claseId || publicandoWellhub) return
-    setPublicandoWellhub(true)
-    try {
-      const res = await fetch('/api/wellhub/publicar-clase', {
+    await publicarEnPlataforma('Wellhub',
+      senal => fetch('/api/wellhub/publicar-clase', {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal:  senal,
         body: JSON.stringify({
           claseId,
           nombre:          clase.nombre_clase,
@@ -290,70 +338,34 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
           duracionMinutos: clase.duracion_minutos,
           capacidadMax:    clase.capacidad_max,
         }),
-      })
-      if (res.ok) {
-        setWellhubExito(true)
-        fetchData()
-        setTimeout(() => setWellhubExito(false), 3000)
-      }
-    } catch (e) {
-      console.error('Error publicando en Wellhub:', e)
-    }
-    
-    await logActividad({
-      tipo:        'clase_publicada_wellhub',
-      descripcion: `${staff?.nombre} ${staff?.primer_apellido} publicó "${clase?.nombre_clase}" en Wellhub`,
-      tabla:       'clases',
-      accion:      'UPDATE',
-      metadata:    { clase_id: claseId, nombre: clase?.nombre_clase, horario: clase?.horario },
-      sucursal_id: clase?.sucursal_id,
-      staff_id:    staff?.id,
-    })
-    setPublicandoWellhub(false)
+      }),
+      async res => (await res.json().catch(() => ({}))).error || `Error ${res.status}`,
+      // Queda marcada como publicada en Wellhub (así "Copiar semana" también publica las copias)
+      async () => { await supabase.from('clases').update({ publicar_wellhub: true }).eq('id', claseId) },
+      setPublicandoWellhub, setWellhubExito)
   }
 
   const handlePublicarTotalpass = async () => {
     if (!clase || !claseId || publicandoTotalpass) return
-    setPublicandoTotalpass(true)
-    try {
-      const payload = {
-        clase_id:         claseId,
-        sucursal_id:      clase.sucursal_id,
-        nombre:           clase.nombre_clase,
-        descripcion:      clase.descripcion || clase.nombre_clase,
-        horario:          clase.horario,
-        duracion_minutos: clase.duracion_minutos,
-        capacidad_max:    clase.capacidad_max,
-        coach:            clase.staff ? `${clase.staff.nombre} ${clase.staff.primer_apellido}` : 'Navy Coach',
-      }
-      const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/totalpass-booking/publicar-clase`, {
+    await publicarEnPlataforma('TotalPass',
+      senal => fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/totalpass-booking/publicar-clase`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify(payload),
-      })
-      if (res.ok) {
-        await fetchData()
-        setTotalpassExito(true)
-        setTimeout(() => setTotalpassExito(false), 3000)
-      } else {
-        const err = await res.json().catch(() => ({ detail: res.statusText }))
-        setToastError(true)
-        setToastMsg(err.detail || 'Error al publicar en TotalPass')
-      }
-    } catch (e) {
-      console.error('Error publicando en TotalPass:', e)
-    }
-
-    await logActividad({
-      tipo:        'clase_publicada_totalpass',
-      descripcion: `${staff?.nombre} ${staff?.primer_apellido} publicó "${clase?.nombre_clase}" en TotalPass`,
-      tabla:       'clases',
-      accion:      'UPDATE',
-      metadata:    { clase_id: claseId, nombre: clase?.nombre_clase, horario: clase?.horario },
-      sucursal_id: clase?.sucursal_id,
-      staff_id:    staff?.id,
-    })
-    setPublicandoTotalpass(false)
+        signal:  senal,
+        body: JSON.stringify({
+          clase_id:         claseId,
+          sucursal_id:      clase.sucursal_id,
+          nombre:           clase.nombre_clase,
+          descripcion:      clase.descripcion || clase.nombre_clase,
+          horario:          clase.horario,
+          duracion_minutos: clase.duracion_minutos,
+          capacidad_max:    clase.capacidad_max,
+          coach:            clase.staff ? `${clase.staff.nombre} ${clase.staff.primer_apellido}` : 'Navy Coach',
+        }),
+      }),
+      async res => (await res.json().catch(() => ({}))).detail || res.statusText || `Error ${res.status}`,
+      async () => { await supabase.from('clases').update({ publicar_totalpass: true }).eq('id', claseId) },
+      setPublicandoTotalpass, setTotalpassExito)
   }
 
 

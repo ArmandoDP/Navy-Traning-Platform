@@ -53,6 +53,8 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
   const [spotsListos,     setSpotsListos]     = useState(false)             // ya se consultaron los lugares del salón elegido
   const [choque,          setChoque]          = useState<any>(null)
   const [repetida,        setRepetida]        = useState<any>(null)
+  const [pubWellhub,      setPubWellhub]      = useState(true)              // publicar en Wellhub al crear (se puede dejar para después)
+  const [pubTotalpass,    setPubTotalpass]    = useState(true)              // publicar en TotalPass al crear (se puede dejar para después)
   const [creando,         setCreando]         = useState(false)
   const [error,           setError]           = useState('')
   const [resultado,       setResultado]       = useState<{ wellhub: Resultado; totalpass: Resultado; fitpass: Resultado | null } | null>(null)
@@ -70,7 +72,7 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
   useEffect(() => {
     if (!isOpen) return
     setSucursal(sucursalId || ''); setForm({ ...VACIO }); setResultado(null); setError(''); setChoque(null)
-    setConFitpass(false); setLugaresFitpass(1); setFitpassSel([])
+    setConFitpass(false); setLugaresFitpass(1); setFitpassSel([]); setPubWellhub(true); setPubTotalpass(true)
     cargarCatalogos()
     Promise.all([
       supabase.from('staff').select('id, nombre, primer_apellido, nivel').eq('tipo', 'Coach').eq('estatus', 'Activo').order('nombre'),
@@ -154,7 +156,7 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
       nombre_clase: nombre, coach_id: form.coach_id || null, sucursal_id: sucursal, room_id: form.room_id,
       instructor: nombreCoach, salon: room?.nombre || 'Sala Principal', duracion_minutos: form.duracion_minutos,
       capacidad_max: form.capacidad_max, descripcion: form.descripcion.trim(), es_recurrente: false,
-      estado: 'Activa', tipo_clase: 'General', horario, publicar_wellhub: true, publicar_totalpass: true,
+      estado: 'Activa', tipo_clase: 'General', horario, publicar_wellhub: pubWellhub, publicar_totalpass: pubTotalpass,
     }]).select().single()
 
     if (e || !clase) {
@@ -172,22 +174,24 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
     }
 
     // 2. Publicar
-    const wellhub: Resultado = await fetch('/api/wellhub/publicar-clase', {
+    // Cada plataforma es opcional: si se deja para después, la clase queda solo en la app de Navy
+    // y se publica más tarde con el botón "Publicar" del detalle de la clase.
+    const wellhub: Resultado = !pubWellhub ? { estado: 'omitida' } : await fetch('/api/wellhub/publicar-clase', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ claseId: clase.id, nombre, descripcion: form.descripcion, horario,
         duracionMinutos: form.duracion_minutos, capacidadMax: form.capacidad_max }),
     }).then(async r => r.ok ? { estado: 'ok' as const } : { estado: 'error' as const, mensaje: (await r.json().catch(() => ({}))).error || `Error ${r.status}` })
       .catch((x: any) => ({ estado: 'error' as const, mensaje: x.message }))
 
-    const totalpass: Resultado = await fetch(`${BACKEND}/totalpass-booking/publicar-clase`, {
+    const totalpass: Resultado = !pubTotalpass ? { estado: 'omitida' } : await fetch(`${BACKEND}/totalpass-booking/publicar-clase`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ clase_id: clase.id, sucursal_id: sucursal, nombre, descripcion: form.descripcion, horario,
         duracion_minutos: form.duracion_minutos, capacidad_max: form.capacidad_max, coach: nombreCoach || 'Navy Coach' }),
     }).then(async r => r.ok ? { estado: 'ok' as const } : { estado: 'error' as const, mensaje: (await r.json().catch(() => ({}))).detail || `Error ${r.status}` })
       .catch((x: any) => ({ estado: 'error' as const, mensaje: x.message }))
 
-    // 3. Cupos al día en todas las plataformas (descuenta los lugares de Fitpass)
-    if (fitpass > 0) {
+    // 3. Cupos al día en las plataformas donde ya está publicada (descuenta los lugares de Fitpass)
+    if (fitpass > 0 && (pubWellhub || pubTotalpass)) {
       await fetch(`${BACKEND}/sync/cupos`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clase_id: clase.id }) }).catch(() => {})
     }
 
@@ -242,7 +246,9 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
                     <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-sm font-black text-white" style={{ background: color }}>{n[0]}</div>
                     <div className="flex-1">
                       <p className="text-sm font-black text-gray-900">{n}</p>
-                      {r.estado === 'ok'
+                      {r.estado === 'omitida'
+                        ? <p className="text-xs text-gray-500">No publicada todavía: solo la ven los clientes de Navy. Publícala cuando quieras desde el detalle de la clase (botón "Publicar").</p>
+                        : r.estado === 'ok'
                         ? <p className="flex items-center gap-1 text-xs font-bold text-emerald-600"><CheckCircle2 size={12} /> {n === 'Fitpass' ? `${fitpass} lugares apartados (ya salen ocupados en todas las plataformas)` : 'Publicada: sus usuarios ya la pueden reservar'}</p>
                         : <>
                             <p className="flex items-center gap-1 text-xs font-bold text-rose-600"><XCircle size={12} /> {n === 'Fitpass' ? 'No se apartaron los lugares' : 'No se pudo publicar'}</p>
@@ -383,12 +389,34 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
                   </Seccion>
 
                   <Seccion titulo="Se publica en">
-                    <div className="flex flex-wrap gap-2">
-                      {[['Navy app', NEGRO], ['Wellhub', CANALES.wellhub.color], ['TotalPass', CANALES.totalpass.color]].map(([n, c]) => (
-                        <span key={n} className="flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-black text-white" style={{ background: c }}><CheckCircle2 size={12} /> {n}</span>
+                    <div className="divide-y divide-gray-100">
+                      <div className="flex items-center gap-3 pb-3">
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] text-sm font-black text-white" style={{ background: NEGRO }}>N</span>
+                        <div className="flex-1">
+                          <p className="text-sm font-black text-gray-900">App de Navy</p>
+                          <p className="text-xs text-gray-500">Siempre se publica: es para tus clientes.</p>
+                        </div>
+                        <span className="rounded-lg bg-gray-100 px-2.5 py-1 text-[11px] font-black text-gray-500">Siempre</span>
+                      </div>
+                      {([['Wellhub', 'W', CANALES.wellhub.color, pubWellhub, setPubWellhub], ['TotalPass', 'T', CANALES.totalpass.color, pubTotalpass, setPubTotalpass]] as [string, string, string, boolean, (v: boolean) => void][]).map(([n, letra, c, on, cambiar]) => (
+                        <div key={n} className="flex items-center gap-3 py-3 last:pb-0">
+                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] text-sm font-black text-white transition" style={{ background: on ? c : '#D1D5DB' }}>{letra}</span>
+                          <div className="flex-1">
+                            <p className="text-sm font-black text-gray-900">{n}</p>
+                            <p className="text-xs text-gray-500">{on ? 'Se publica al crear la clase.' : 'No se publica ahora: la publicas después desde el detalle de la clase.'}</p>
+                          </div>
+                          <button type="button" role="switch" aria-checked={on} aria-label={`Publicar en ${n} al crear`} onClick={() => cambiar(!on)}
+                            className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? '' : 'bg-gray-200'}`} style={on ? { background: c } : undefined}>
+                            <motion.span layout className="absolute top-0.5 h-5 w-5 rounded-full bg-white shadow" style={{ left: on ? 22 : 2 }} />
+                          </button>
+                        </div>
                       ))}
                     </div>
-                    <p className="text-[11px] text-gray-400">Toda clase nueva se publica en las tres. Los lugares se comparten entre todas.</p>
+                    <p className="text-[11px] text-gray-400">
+                      {pubWellhub && pubTotalpass
+                        ? 'Se publica en las tres. Los lugares se comparten entre todas.'
+                        : 'Así los clientes de Navy reservan primero; publicas en la plataforma cuando tú decidas (botón "Publicar" en el detalle de la clase).'}
+                    </p>
                   </Seccion>
 
                   {error && <p className="rounded-xl bg-rose-50 p-3 text-xs font-medium text-rose-700">{error}</p>}
@@ -400,7 +428,7 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
                     <button type="button" onClick={onClose} className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-bold text-gray-700 hover:bg-gray-50">Cancelar</button>
                     <button type="button" onClick={crear} disabled={!puedeCrear}
                       className="flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-black text-white transition hover:brightness-125 disabled:opacity-40" style={{ background: NEGRO }}>
-                      {creando ? <><Loader2 size={15} className="animate-spin" /> Creando y publicando…</> : <><CalendarPlus size={15} /> Crear y publicar</>}
+                      {creando ? <><Loader2 size={15} className="animate-spin" /> Creando y publicando…</> : <><CalendarPlus size={15} /> {pubWellhub || pubTotalpass ? 'Crear y publicar' : 'Crear clase'}</>}
                     </button>
                   </div>
                 </footer>

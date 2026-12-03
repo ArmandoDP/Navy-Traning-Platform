@@ -1,12 +1,13 @@
 'use client'
 // src/components/clases/ModalAsignarFitpass.tsx
 // Asignar un lugar apartado de Fitpass a quien llega a recepción. Si ya vino antes se busca;
-// si es nueva se da de alta en 10 segundos (nombre y teléfono; correo y código opcionales).
+// si es nueva se da de alta en 10 segundos (nombre y correo obligatorios; teléfono y código opcionales).
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X, Search, Check, Loader2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { backend } from '@/lib/backend'
+import { limpiarCorreo } from '@/lib/correo'
 import { NEGRO, CANALES } from './marca'
 import MapaLugares, { LugarRoom } from './MapaLugares'
 
@@ -45,7 +46,10 @@ export default function ModalAsignarFitpass({ lugar, clase, onClose, onListo }:
     return () => clearTimeout(t)
   }, [busca])
 
-  const nuevoValido = f.nombre.trim().length >= 3 && f.telefono.replace(/\D/g, '').length >= 10
+  // Para dar de alta a alguien nuevo: nombre y correo obligatorios; el teléfono es opcional (si lo escriben, de 10 dígitos)
+  const correoValido = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(limpiarCorreo(f.email))
+  const telefonoValido = !f.telefono.trim() || f.telefono.replace(/\D/g, '').length >= 10
+  const nuevoValido = f.nombre.trim().length >= 3 && correoValido && telefonoValido
   const listo = !!elegido || nuevoValido
 
   const asignar = async (llegada: boolean) => {
@@ -54,7 +58,7 @@ export default function ModalAsignarFitpass({ lugar, clase, onClose, onListo }:
       const r = await backend('/fitpass/asignar', { body: {
         reserva_id: lugar!.reserva_id, llegada,
         ...(cambioLugar ? { spot_id: spotElegido } : {}),
-        ...(elegido ? { cliente_id: elegido.id } : { nombre: f.nombre, telefono: f.telefono, email: f.email || null, codigo: f.codigo || null }),
+        ...(elegido ? { cliente_id: elegido.id } : { nombre: f.nombre.trim(), telefono: f.telefono.trim() || null, email: limpiarCorreo(f.email), codigo: f.codigo.trim() || null }),
       } })
       onListo(`${r.cliente.nombre} ${llegada ? 'ya está en la clase' : 'tiene su lugar'}${numeroElegido ? ` (lugar ${numeroElegido})` : ''}.`)
     } catch (e: any) { setError(e.message) }
@@ -82,7 +86,7 @@ export default function ModalAsignarFitpass({ lugar, clase, onClose, onListo }:
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
               {elegido ? (
                 <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-                  <div><b className="text-sm text-gray-900">{elegido.nombre_completo}</b><p className="text-xs text-gray-500">{elegido.telefono || elegido.email || ''}</p></div>
+                  <div><b className="text-sm text-gray-900">{elegido.nombre_completo}</b><p className="text-xs text-gray-500">{elegido.email || elegido.telefono || ''}</p></div>
                   <button onClick={() => setElegido(null)} className="text-xs font-bold text-gray-500 hover:text-gray-900">Cambiar</button>
                 </div>
               ) : (
@@ -97,7 +101,7 @@ export default function ModalAsignarFitpass({ lugar, clase, onClose, onListo }:
                       <div className="mt-1.5 space-y-0.5">
                         {resultados.map(c => (
                           <button key={c.id} onClick={() => setElegido(c)} className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left hover:bg-gray-50">
-                            <span className="text-sm"><b className="text-gray-900">{c.nombre_completo}</b><span className="ml-2 text-xs text-gray-400">{c.telefono || c.email || ''}</span></span>
+                            <span className="text-sm"><b className="text-gray-900">{c.nombre_completo}</b><span className="ml-2 text-xs text-gray-400">{c.email || c.telefono || ''}</span></span>
                             {c.origen === 'Fitpass' && <span className="rounded-md px-1.5 py-0.5 text-[10px] font-black" style={{ background: CANALES.fitpass.fondo, color: CANALES.fitpass.texto }}>Fitpass</span>}
                           </button>
                         ))}
@@ -108,9 +112,9 @@ export default function ModalAsignarFitpass({ lugar, clase, onClose, onListo }:
                     <p className="mb-1.5 text-xs font-bold text-gray-500">¿Es nueva? Captura sus datos</p>
                     <div className="grid grid-cols-2 gap-2">
                       <input value={f.nombre} onChange={e => setF({ ...f, nombre: e.target.value })} placeholder="Nombre *" className={input} />
-                      <input value={f.telefono} onChange={e => setF({ ...f, telefono: e.target.value.replace(/[^\d ]/g, '') })} placeholder="Teléfono *" inputMode="tel" className={input} />
-                      <input value={f.email} onChange={e => setF({ ...f, email: e.target.value })} placeholder="Correo (opcional)" className={input} />
-                      <input value={f.codigo} onChange={e => setF({ ...f, codigo: e.target.value })} placeholder="Código Fitpass (opcional)" className={input} />
+                      <input value={f.email} onChange={e => setF({ ...f, email: e.target.value })} placeholder="Correo *" type="email" inputMode="email" autoCapitalize="none" className={input} />
+                      <input value={f.telefono} onChange={e => setF({ ...f, telefono: e.target.value.replace(/[^\d ]/g, '') })} placeholder="Teléfono (opcional)" inputMode="tel" className={input} />
+                      <input value={f.codigo} onChange={e => setF({ ...f, codigo: e.target.value })} placeholder="Código Fitpass (opcional)" className={`${input} col-span-2`} />
                     </div>
                   </div>
                 </>
