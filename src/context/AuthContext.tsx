@@ -1,5 +1,7 @@
 'use client'
-import { createContext, useContext, useEffect, useRef, useState, ReactNode } from 'react'
+// src/context/AuthContext.tsx — quién está dentro del CRM.
+// Arranca al instante con lo guardado en el navegador y se pone al día en segundo plano.
+import { createContext, useContext, useEffect, useMemo, useRef, useState, ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Rol, Modulo, tieneAcceso, puedeEditar, esGlobal } from '@/lib/permisos'
 
@@ -11,6 +13,7 @@ interface StaffSesion {
   rol:             Rol
   sucursal_id:     string | null
   foto_url:        string | null
+  tipo?:           string | null   // Coach, Front, Manager… (el menú lo usa para el checador; antes era otra consulta)
 }
 
 interface AuthContextType {
@@ -29,6 +32,20 @@ const AuthContext = createContext<AuthContextType>({
   esGlobal:    false,
 })
 
+const CLAVE = 'navy_staff'
+const COLUMNAS = 'id, nombre, primer_apellido, email, rol, sucursal_asignada_id, foto_url, tipo'
+
+const aSesion = (data: any): StaffSesion => ({
+  id:              data.id,
+  nombre:          data.nombre,
+  primer_apellido: data.primer_apellido,
+  email:           data.email,
+  rol:             (data.rol || 'staff_navy') as Rol,
+  sucursal_id:     data.sucursal_asignada_id,
+  foto_url:        data.foto_url,
+  tipo:            data.tipo ?? null,
+})
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [staff,   setStaffEstado] = useState<StaffSesion | null>(null)
   const [loading, setLoading]      = useState(true)
@@ -42,7 +59,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStaffEstado(prev => JSON.stringify(prev) === JSON.stringify(nuevo) ? prev : nuevo)
 
   useEffect(() => {
-    // Solo carga una vez al inicio
     fetchStaff()
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
@@ -50,7 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         usuarioActual.current = null
         setStaff(null)
         setLoading(false)
-        localStorage.removeItem('navy_staff')
+        try { localStorage.removeItem(CLAVE) } catch {}
         return
       }
       if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
@@ -65,84 +81,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const fetchStaff = async () => {
-    const { data: { session } } = await supabase.auth.getSession()
+    const { data: { session } } = await supabase.auth.getSession()   // local, no va a internet
     if (!session) { usuarioActual.current = null; setStaff(null); setLoading(false); return }
     usuarioActual.current = session.user.id
+    const correo = (session.user.email || '').toLowerCase()
 
-    // -------------------------------------------------------------
-    // ACTUALIZACIÓN AUTOMÁTICA DE CLIENTE (supabase_user_id y ultima_sesion)
-    // -------------------------------------------------------------
-    if (session.user?.email) {
-      supabase
-        .from('clientes')
-        .update({
-          supabase_user_id: session.user.id,
-          ultima_sesion: new Date().toISOString(),
-        })
-        .eq('email', session.user.email)
-        .then(() => {})
-    }
-    // -------------------------------------------------------------
+    // (Antes aquí se escribía en la tabla clientes cada vez que alguien del staff abría el CRM.
+    //  Eso es cosa de la app de clientes, no del CRM: se quitó.)
 
-    // Intentar cargar desde localStorage primero
-    const cached = localStorage.getItem('navy_staff')
-    if (cached) {
-      setStaff(JSON.parse(cached))
-      setLoading(false)
-      // Actualizar en segundo plano sin mostrar loading
-      supabase.from('staff')
-        .select('id, nombre, primer_apellido, email, rol, sucursal_asignada_id, foto_url')
-        .eq('email', session.user.email).single()
-        .then(({ data }) => {
-          if (data) {
-            const staffData = {
-              id:              data.id,
-              nombre:          data.nombre,
-              primer_apellido: data.primer_apellido,
-              email:           data.email,
-              rol:             (data.rol || 'staff_navy') as Rol,
-              sucursal_id:     data.sucursal_asignada_id,
-              foto_url:        data.foto_url,
-            }
-            setStaff(staffData)
-            localStorage.setItem('navy_staff', JSON.stringify(staffData))
-          }
-        })
-      return
-    }
+    // 1) Lo guardado en el navegador, si es de esta misma persona: el CRM arranca sin esperar
+    let enCache = false
+    try {
+      const c = JSON.parse(localStorage.getItem(CLAVE) || 'null')
+      if (c && String(c.email || '').toLowerCase() === correo) { setStaff(c); setLoading(false); enCache = true }
+    } catch {}
 
-    // Si no hay cache, cargar de Supabase
-    const { data } = await supabase.from('staff')
-      .select('id, nombre, primer_apellido, email, rol, sucursal_asignada_id, foto_url')
-      .eq('email', session.user.email).single()
-
-    if (data) {
-      const staffData = {
-        id:              data.id,
-        nombre:          data.nombre,
-        primer_apellido: data.primer_apellido,
-        email:           data.email,
-        rol:             (data.rol || 'staff_navy') as Rol,
-        sucursal_id:     data.sucursal_asignada_id,
-        foto_url:        data.foto_url,
+    // 2) Al día desde la base (en segundo plano si ya había algo guardado)
+    const consulta = supabase.from('staff').select(COLUMNAS).eq('email', session.user.email).single()
+    const termina = ({ data }: { data: any }) => {
+      if (data) {
+        const s = aSesion(data)
+        setStaff(s)
+        try { localStorage.setItem(CLAVE, JSON.stringify(s)) } catch {}
       }
-      setStaff(staffData)
-      localStorage.setItem('navy_staff', JSON.stringify(staffData))
+      setLoading(false)
     }
-    setLoading(false)
+    if (enCache) consulta.then(termina)
+    else termina(await consulta)
   }
 
-  return (
-    <AuthContext.Provider value={{
-      staff,
-      loading,
-      tieneAcceso: (modulo) => staff ? tieneAcceso(staff.rol, modulo) : false,
-      puedeEditar: (modulo) => staff ? puedeEditar(staff.rol, modulo) : false,
-      esGlobal:    staff ? esGlobal(staff.rol) : false,
-    }}>
-      {children}
-    </AuthContext.Provider>
-  )
+  // El mismo objeto mientras no cambie nada: así las pantallas no se vuelven a dibujar de más
+  const valor = useMemo<AuthContextType>(() => ({
+    staff,
+    loading,
+    tieneAcceso: (modulo) => staff ? tieneAcceso(staff.rol, modulo) : false,
+    puedeEditar: (modulo) => staff ? puedeEditar(staff.rol, modulo) : false,
+    esGlobal:    staff ? esGlobal(staff.rol) : false,
+  }), [staff, loading])
+
+  return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>
 }
 
 export const useAuth = () => useContext(AuthContext)

@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase }          from '@/lib/supabase'
 import { useSucursal }        from '@/context/SucursalContext'
 import { Plus, RefreshCw }    from 'lucide-react'
@@ -8,10 +8,12 @@ import PaquetesTabla           from '@/components/paquetes/PaquetesTabla'
 import DrawerPaquete           from '@/components/paquetes/drawer/DrawerPaquete'
 import ModalLinkPago from '@/components/pagos/ModalLinkPago'
 
+// Los paquetes son pocos: se traen UNA vez y el cambio de sucursal solo filtra en pantalla
+// (antes cada cambio de sucursal volvía a descargar todo, y en fila: paquetes → series → verticales).
 export default function PaquetesPage() {
-  const { sucursalId, sucursalActiva } = useSucursal()
+  const { sucursalId, sucursalActiva, cargando: cargandoSuc } = useSucursal()
 
-  const [paquetes,   setPaquetes]   = useState<any[]>([])
+  const [todos,      setTodos]      = useState<any[]>([])
   const [series,     setSeries]     = useState<any[]>([])
   const [sucursales, setSucursales] = useState<any[]>([])
   const [loading,    setLoading]    = useState(true)
@@ -20,8 +22,7 @@ export default function PaquetesPage() {
   const [verticales, setVerticales] = useState<any[]>([])
   const [modalLink, setModalLink] = useState(false)
 
-  const fetchPaquetes = async () => {
-    setLoading(true)
+  const fetchPaquetes = useCallback(async () => {
     const { data, error } = await supabase
       .from('paquetes')
       .select(`
@@ -35,51 +36,40 @@ export default function PaquetesPage() {
       `)
       .order('created_at', { ascending: false })
 
-    if (error) {
-      console.error('Error al cargar paquetes:', error)
-    }
+    if (error) console.error('Error al cargar paquetes:', error)
+    if (data) setTodos(data)
+  }, [])
 
-    if (data) {
-      const filtrado = sucursalId
-        ? data.filter(p =>
-            p.paquete_precios?.some((pp: any) => pp.sucursal_id === sucursalId)
-          )
-        : data
-      setPaquetes(filtrado)
-    }
-    setLoading(false)
-  }
+  const fetchCatalogos = useCallback(async () => {
+    const [{ data: sers }, { data: sucs }, { data: verts }] = await Promise.all([
+      supabase.from('series_paquetes').select('*').order('nombre'),
+      supabase.from('sucursales').select('id, nombre').eq('estatus', 'Activa').order('nombre'),
+      supabase.from('verticales').select('id, nombre').order('nombre'),
+    ])
+    if (sers) setSeries(sers)
+    if (sucs) setSucursales(sucs)
+    if (verts) setVerticales(verts)
+  }, [])
+
+  // Todo al mismo tiempo, una sola vez
+  useEffect(() => {
+    Promise.all([fetchPaquetes(), fetchCatalogos()]).finally(() => setLoading(false))
+  }, [fetchPaquetes, fetchCatalogos])
+
+  const paquetes = useMemo(() => sucursalId
+    ? todos.filter(p => p.paquete_precios?.some((pp: any) => pp.sucursal_id === sucursalId))
+    : todos, [todos, sucursalId])
 
   // El toggle solo decide si el paquete aparece en la app para comprar.
   // No cambia su estatus (Activo, Borrador, Pausado, Archivado): eso se maneja desde el paquete.
   const handleToggleVisibilidad = async (paqueteId: string, visible: boolean) => {
-    setPaquetes(prev => prev.map(p => p.id === paqueteId ? { ...p, visible_en_app: visible } : p))
+    setTodos(prev => prev.map(p => p.id === paqueteId ? { ...p, visible_en_app: visible } : p))
     const { error } = await supabase.from('paquetes').update({ visible_en_app: visible }).eq('id', paqueteId)
     if (error) {
       console.error('Error al cambiar la visibilidad del paquete:', error)
       alert('No se pudo guardar el cambio. Inténtalo de nuevo.')
       fetchPaquetes()
     }
-  }
-
-  const fetchCatalogos = async () => {
-    const [{ data: sers }, { data: sucs }] = await Promise.all([
-      supabase.from('series_paquetes').select('*').order('nombre'),
-      supabase.from('sucursales').select('id, nombre').eq('estatus', 'Activa').order('nombre'),
-    ])
-    const { data: verts } = await supabase.from('verticales').select('id, nombre').order('nombre')
-    if (sers) setSeries(sers)
-    if (sucs) setSucursales(sucs)
-    if (verts) setVerticales(verts)
-  }
-
-  useEffect(() => {
-    fetchClientesYCatalogos()
-  }, [sucursalId])
-
-  const fetchClientesYCatalogos = async () => {
-    await fetchPaquetes()
-    await fetchCatalogos()
   }
 
   // Métricas
@@ -89,7 +79,7 @@ export default function PaquetesPage() {
   const ingresosTotales = 0   // pendiente
   const tasaAsistencia  = 0   // pendiente
 
-  if (loading) return (
+  if (loading || cargandoSuc) return (
     <div className="flex items-center justify-center h-64 text-gray-400 gap-2">
       <RefreshCw size={16} className="animate-spin" /> Cargando paquetes...
     </div>
@@ -145,9 +135,9 @@ export default function PaquetesPage() {
         verticales={verticales}
         onClose={() => { setDrawerOpen(false); setPaqueteActivo(null) }}
         onSuccess={async () => {
-          await fetchPaquetes()
           setDrawerOpen(false)
           setPaqueteActivo(null)
+          await fetchPaquetes()              // sin pantalla de "Cargando": la tabla se actualiza sola
         }}
       />
 

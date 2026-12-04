@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState }    from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase }               from '@/lib/supabase'
 import { useSucursal }            from '@/context/SucursalContext'
 import { Bell, Zap, Megaphone }   from 'lucide-react'
@@ -15,77 +15,105 @@ const TABS: { key: Tab; label: string; icon: React.ReactNode }[] = [
   { key: 'anuncios',     label: 'Anuncios',     icon: <Megaphone size={14}/> },
 ]
 
-export default function AlertasPage() {
-  const { sucursalId, sucursalActiva } = useSucursal()
-  const [tab,     setTab]     = useState<Tab>('alertas')
-  const [alertas, setAlertas] = useState<any[]>([])
-  const [loading, setLoading] = useState(true)
+// Antes se descargaban TODAS las alertas sin resolver (de mil en mil) de todas las sucursales y se
+// filtraban en el navegador; y cualquier alerta nueva en cualquier sucursal volvía a descargar todo.
+// Ahora: la base filtra por sucursal, se traen las más recientes y los contadores salen de la base.
+const LIMITE = 300
 
-  const fetchAlertas = async () => {
-    setLoading(true)
-    let allData: any[] = []
-    let page = 0
-    const pageSize = 1000
-    let keepFetching = true
-    
-    while (keepFetching){
-     const { data, error} = await supabase
+export default function AlertasPage() {
+  const { sucursalId, sucursalActiva, cargando: cargandoSuc } = useSucursal()
+  const [tab,      setTab]      = useState<Tab>('alertas')
+  const [alertas,  setAlertas]  = useState<any[]>([])
+  const [loading,  setLoading]  = useState(true)
+  const [noLeidas, setNoLeidas] = useState(0)
+  const [total,    setTotal]    = useState(0)
+  const ultimo = useRef(0)
+
+  const contar = useCallback(async () => {
+    let cNo = supabase.from('alertas').select('id', { count: 'exact', head: true }).eq('resuelta', false).eq('leida', false)
+    let cTo = supabase.from('alertas').select('id', { count: 'exact', head: true }).eq('resuelta', false)
+    if (sucursalId) { cNo = cNo.eq('sucursal_id', sucursalId); cTo = cTo.eq('sucursal_id', sucursalId) }
+    const [{ count: n }, { count: t }] = await Promise.all([cNo, cTo])
+    setNoLeidas(n || 0); setTotal(t || 0)
+  }, [sucursalId])
+
+  const fetchAlertas = useCallback(async () => {
+    if (cargandoSuc) return
+    const id = ++ultimo.current
+    let q = supabase
       .from('alertas')
       .select('*, clientes(nombre_completo), clases(nombre_clase), sucursales(nombre)')
       .eq('resuelta', false)
       .order('created_at', { ascending: false })
-      .range(page * pageSize, (page + 1) * pageSize -1)
+      .limit(LIMITE)
+    if (sucursalId) q = q.eq('sucursal_id', sucursalId)
 
-    if (error) {
-        console.error('Error al cargar alertas:', error)
-        break
-      }
-    if (data && data.length > 0) {
-        allData = [...allData, ...data]
-        if (data.length < pageSize) keepFetching = false
-        else page++
-      } else {
-        keepFetching = false
-      }
-    }
-    const filtroLimpio = sucursalId ? String(sucursalId).trim().toLowerCase() : ''
-    if (sucursalId && sucursalId !== 'global' && filtroLimpio !== 'null' && filtroLimpio !== 'undefined') {
-      const filtradas = allData.filter(a =>
-        a.sucursal_id === sucursalId || 
-        a.clientes?.sucursal_id === sucursalId || 
-        a.clases?.sucursal_id === sucursalId
-      )
-      setAlertas(filtradas)
-    } else {
-      setAlertas(allData)
-    }
+    const [{ data, error }] = await Promise.all([q, contar()])
+    if (id !== ultimo.current) return
+    if (error) console.error('Error al cargar alertas:', error)
+    setAlertas(data || [])
     setLoading(false)
-  }
+  }, [sucursalId, cargandoSuc, contar])
 
   useEffect(() => {
+    if (cargandoSuc) return
     fetchAlertas()
-    const channel = supabase.channel('alertas-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'alertas' }, fetchAlertas)
+
+    // En vivo, solo esta sucursal. Nuevas → una recarga (varias seguidas = una sola).
+    // Cambios (leída / resuelta) → se acomodan en la lista sin volver a descargar.
+    let tNuevas: ReturnType<typeof setTimeout> | null = null
+    let tConteo: ReturnType<typeof setTimeout> | null = null
+    const recargar = () => { if (tNuevas) clearTimeout(tNuevas); tNuevas = setTimeout(fetchAlertas, 600) }
+    const recontar = () => { if (tConteo) clearTimeout(tConteo); tConteo = setTimeout(contar, 800) }
+
+    const channel = supabase.channel(`alertas-${sucursalId ?? 'todas'}`)
+      .on('postgres_changes', {
+        event: '*', schema: 'public', table: 'alertas',
+        ...(sucursalId ? { filter: `sucursal_id=eq.${sucursalId}` } : {}),
+      }, (p: any) => {
+        if (p.eventType === 'INSERT') return recargar()
+        if (p.eventType === 'UPDATE') {
+          const n = p.new || {}
+          if (n.resuelta) setAlertas(prev => prev.filter(a => a.id !== n.id))
+          else setAlertas(prev => prev.map(a => a.id === n.id ? { ...a, leida: n.leida } : a))
+        }
+        if (p.eventType === 'DELETE') {
+          const id = p.old?.id
+          if (id) setAlertas(prev => prev.filter(a => a.id !== id))
+        }
+        recontar()
+      })
       .subscribe()
-    return () => { supabase.removeChannel(channel) }
-  }, [sucursalId]) // Se vuelve a ejecutar cuando cambia la sucursal arriba en el header
+    return () => {
+      if (tNuevas) clearTimeout(tNuevas)
+      if (tConteo) clearTimeout(tConteo)
+      supabase.removeChannel(channel)
+    }
+  }, [sucursalId, cargandoSuc, fetchAlertas, contar])
 
   const marcarLeida = async (id: string) => {
-    await supabase.from('alertas').update({ leida: true }).eq('id', id)
+    const antes = alertas.find(a => a.id === id)
     setAlertas(prev => prev.map(a => a.id === id ? { ...a, leida: true } : a))
+    if (antes && !antes.leida) setNoLeidas(n => Math.max(0, n - 1))
+    await supabase.from('alertas').update({ leida: true }).eq('id', id)
   }
 
   const marcarResuelta = async (id: string) => {
-    await supabase.from('alertas').update({ resuelta: true }).eq('id', id)
+    const antes = alertas.find(a => a.id === id)
     setAlertas(prev => prev.filter(a => a.id !== id))
+    setTotal(t => Math.max(0, t - 1))
+    if (antes && !antes.leida) setNoLeidas(n => Math.max(0, n - 1))
+    await supabase.from('alertas').update({ resuelta: true }).eq('id', id)
   }
 
+  // Marca como leídas las de la sucursal que estás viendo (en Global, todas)
   const marcarTodas = async () => {
-    await supabase.from('alertas').update({ leida: true }).eq('leida', false)
     setAlertas(prev => prev.map(a => ({ ...a, leida: true })))
+    setNoLeidas(0)
+    let q = supabase.from('alertas').update({ leida: true }).eq('leida', false)
+    if (sucursalId) q = q.eq('sucursal_id', sucursalId)
+    await q
   }
-
-  const noLeidas = alertas.filter(a => !a.leida).length
 
   return (
     <div className="space-y-5">
@@ -119,6 +147,12 @@ export default function AlertasPage() {
           </button>
         ))}
       </div>
+
+      {tab === 'alertas' && !loading && total > alertas.length && (
+        <p className="text-xs text-gray-400">
+          Mostrando las {alertas.length} más recientes de {total.toLocaleString('es-MX')} sin resolver.
+        </p>
+      )}
 
       {/* Contenido */}
       {tab === 'alertas'     && <AlertasLista alertas={alertas} loading={loading} onMarcarLeida={marcarLeida} onMarcarResuelta={marcarResuelta} onMarcarTodas={marcarTodas} />}

@@ -41,10 +41,23 @@ export default function ModalEditarClase({ isOpen, claseId, onClose, onSuccess }
     setError(''); setResultado(null)
 
     const cargar = async () => {
-      const { data: c } = await supabase.from('clases')
-        .select('id, nombre_clase, horario, duracion_minutos, capacidad_max, coach_id, room_id, sucursal_id, wellhub_slot_id, totalpass_occurrence_uuid')
-        .eq('id', claseId).single()
+      // Clase, reservas activas y coaches al mismo tiempo (antes eran 4 consultas en fila)
+      const [{ data: c }, { count }, { data: st }] = await Promise.all([
+        supabase.from('clases')
+          .select('id, nombre_clase, horario, duracion_minutos, capacidad_max, coach_id, room_id, sucursal_id, wellhub_slot_id, totalpass_occurrence_uuid')
+          .eq('id', claseId).single(),
+        supabase.from('reservas')
+          .select('id', { count: 'exact', head: true })
+          .eq('clase_id', claseId).neq('estatus', 'Cancelada'),
+        supabase.from('staff')
+          .select('id, nombre, primer_apellido, tipo')
+          .eq('estatus', 'Activo').order('nombre'),
+      ])
       if (!c) return
+      const lista = st || []
+      const soloCoaches = lista.filter((s: any) => String(s.tipo || '').toLowerCase().includes('coach'))
+      setCoaches(soloCoaches.length ? soloCoaches : lista)
+      setReservas(count || 0)
       setClase(c)
       const { fecha, hora } = aLocal(c.horario)
       setForm({
@@ -55,24 +68,12 @@ export default function ModalEditarClase({ isOpen, claseId, onClose, onSuccess }
         duracion_minutos: c.duracion_minutos,
       })
 
-      const { count } = await supabase.from('reservas')
-        .select('id', { count: 'exact', head: true })
-        .eq('clase_id', claseId).neq('estatus', 'Cancelada')
-      setReservas(count || 0)
-
       if (c.room_id) {
         const { count: s } = await supabase.from('room_spots')
           .select('id', { count: 'exact', head: true })
           .eq('room_id', c.room_id).eq('bloqueado', false)
         setSpots(s ?? null)
       }
-
-      const { data: st } = await supabase.from('staff')
-        .select('id, nombre, primer_apellido, tipo')
-        .eq('estatus', 'Activo').order('nombre')
-      const lista = st || []
-      const soloCoaches = lista.filter(s => String(s.tipo || '').toLowerCase().includes('coach'))
-      setCoaches(soloCoaches.length ? soloCoaches : lista)
     }
     cargar()
   }, [isOpen, claseId])

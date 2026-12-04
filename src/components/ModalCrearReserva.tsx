@@ -32,6 +32,11 @@ interface Props { isOpen: boolean; onClose: () => void; onSuccess: () => void }
 
 const HORARIO_FILTERS = ['Cualquiera', 'Mañana', 'Tarde', 'Noche']
 
+// Fin de los 14 días que muestra el selector de fecha
+const finVentana = () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 14); return d.toISOString() }
+// Quita lo que rompe el filtro de búsqueda (comas, paréntesis, comodines)
+const limpiarBusqueda = (t: string) => t.replace(/[,()%*\\]/g, ' ').trim()
+
 function getHorarioLabel(hora: number) {
   if (hora >= 6  && hora < 12) return 'Mañana'
   if (hora >= 12 && hora < 18) return 'Tarde'
@@ -84,8 +89,10 @@ export default function ModalCrearReserva({ isOpen, onClose, onSuccess }: Props)
   useEffect(() => {
     if (!isOpen) return
     Promise.all([
-      supabase.from('clases').select('*, staff(nombre, primer_apellido), reservas(id, estatus), sucursales(id, nombre, color)')
-        .eq('estado', 'Activa').gte('horario', new Date().toISOString()).order('horario'),
+      // Solo los 14 días que se pueden elegir (antes: TODAS las clases futuras con todas sus reservas)
+      supabase.from('clases')
+        .select('id, nombre_clase, horario, capacidad_max, tipo_clase, salon, sucursal_id, room_id, duracion_minutos, staff(nombre, primer_apellido), reservas(estatus), sucursales(id, nombre, color)')
+        .eq('estado', 'Activa').gte('horario', new Date().toISOString()).lt('horario', finVentana()).order('horario'),
       supabase.from('sucursales').select('id, nombre, color').eq('estatus', 'Activa').order('nombre'),
     ]).then(([{ data: cls }, { data: sucs }]) => {
       if (cls) setClases(cls.map((c: any) => ({
@@ -98,7 +105,8 @@ export default function ModalCrearReserva({ isOpen, onClose, onSuccess }: Props)
 
   // Buscar clientes con debounce e incluir estatus de membresías
   useEffect(() => {
-    if (!busCliente || busCliente.length < 2) { setClientes([]); return }
+    const texto = limpiarBusqueda(busCliente)
+    if (texto.length < 2) { setClientes([]); return }
     const timer = setTimeout(async () => {
       const { data } = await supabase.from('clientes')
         .select(`
@@ -106,7 +114,7 @@ export default function ModalCrearReserva({ isOpen, onClose, onSuccess }: Props)
           membresias(estatus, fecha_fin)
         `)
         .eq('estatus', 'Activo')
-        .or(`nombre_completo.ilike.%${busCliente}%,email.ilike.%${busCliente}%`)
+        .or(`nombre_completo.ilike.%${texto}%,email.ilike.%${texto}%`)
         .order('nombre_completo')
         .limit(10)
 
@@ -200,31 +208,27 @@ export default function ModalCrearReserva({ isOpen, onClose, onSuccess }: Props)
 
     if (error) { alert('Error: ' + traducirErrorReserva(error.message)); setLoading(false); return }
 
-    // Sincronizar cupos
-    try {
-      await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/sync/cupos`, {
+    // Plataformas, aviso al cliente y bitácora: en segundo plano (antes el modal esperaba a los tres)
+    const BACKEND = process.env.NEXT_PUBLIC_BACKEND_URL
+    fetch(`${BACKEND}/sync/cupos`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ clase_id: claseSeleccionada.id }),
+    }).catch(e => console.warn('Error sincronizando cupos:', e))
+
+    if (reserva) {
+      fetch(`${BACKEND}/reservas/confirmar-notificacion`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ clase_id: claseSeleccionada.id }),
-      })
-    } catch (e) { console.warn('Error sincronizando cupos:', e) }
-
-    // Notificación + correo
-    if (reserva) {
-      try {
-        await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/reservas/confirmar-notificacion`, {
-          method:  'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            reserva_id: reserva.id,
-            cliente_id: clienteSeleccionado.id,
-            clase_id:   claseSeleccionada.id,
-          }),
-        })
-      } catch (e) { console.warn('Error enviando notificación:', e) }
+        body: JSON.stringify({
+          reserva_id: reserva.id,
+          cliente_id: clienteSeleccionado.id,
+          clase_id:   claseSeleccionada.id,
+        }),
+      }).catch(e => console.warn('Error enviando notificación:', e))
     }
 
-    await logActividad({
+    logActividad({
       tipo:        'reserva_creada_crm',
       descripcion: `${staff?.nombre} ${staff?.primer_apellido} creó una reserva para ${clienteSeleccionado?.nombre_completo} en "${claseSeleccionada?.nombre_clase}"`,
       tabla:       'reservas',
@@ -232,7 +236,7 @@ export default function ModalCrearReserva({ isOpen, onClose, onSuccess }: Props)
       metadata:    { clase_id: claseSeleccionada?.id, cliente_id: clienteSeleccionado?.id, nombre_clase: claseSeleccionada?.nombre_clase },
       sucursal_id: claseSeleccionada?.sucursal_id,
       staff_id:    staff?.id,
-    })
+    })?.catch?.(() => {})
     onSuccess(); onClose(); resetForm()
     setLoading(false)
   }

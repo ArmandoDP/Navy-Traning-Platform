@@ -173,36 +173,37 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
         .then(() => ({ estado: 'ok' as const })).catch((x: any) => ({ estado: 'error' as const, mensaje: x.message }))
     }
 
-    // 2. Publicar
+    // 2. Publicar en Wellhub y TotalPass AL MISMO TIEMPO (antes una después de la otra).
     // Cada plataforma es opcional: si se deja para después, la clase queda solo en la app de Navy
     // y se publica más tarde con el botón "Publicar" del detalle de la clase.
-    const wellhub: Resultado = !pubWellhub ? { estado: 'omitida' } : await fetch('/api/wellhub/publicar-clase', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ claseId: clase.id, nombre, descripcion: form.descripcion, horario,
-        duracionMinutos: form.duracion_minutos, capacidadMax: form.capacidad_max }),
-    }).then(async r => r.ok ? { estado: 'ok' as const } : { estado: 'error' as const, mensaje: (await r.json().catch(() => ({}))).error || `Error ${r.status}` })
-      .catch((x: any) => ({ estado: 'error' as const, mensaje: x.message }))
+    const [wellhub, totalpass]: [Resultado, Resultado] = await Promise.all([
+      !pubWellhub ? Promise.resolve<Resultado>({ estado: 'omitida' }) : fetch('/api/wellhub/publicar-clase', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ claseId: clase.id, nombre, descripcion: form.descripcion, horario,
+          duracionMinutos: form.duracion_minutos, capacidadMax: form.capacidad_max }),
+      }).then(async (r): Promise<Resultado> => r.ok ? { estado: 'ok' } : { estado: 'error', mensaje: (await r.json().catch(() => ({}))).error || `Error ${r.status}` })
+        .catch((x: any): Resultado => ({ estado: 'error', mensaje: x.message })),
+      !pubTotalpass ? Promise.resolve<Resultado>({ estado: 'omitida' }) : fetch(`${BACKEND}/totalpass-booking/publicar-clase`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clase_id: clase.id, sucursal_id: sucursal, nombre, descripcion: form.descripcion, horario,
+          duracion_minutos: form.duracion_minutos, capacidad_max: form.capacidad_max, coach: nombreCoach || 'Navy Coach' }),
+      }).then(async (r): Promise<Resultado> => r.ok ? { estado: 'ok' } : { estado: 'error', mensaje: (await r.json().catch(() => ({}))).detail || `Error ${r.status}` })
+        .catch((x: any): Resultado => ({ estado: 'error', mensaje: x.message })),
+    ])
 
-    const totalpass: Resultado = !pubTotalpass ? { estado: 'omitida' } : await fetch(`${BACKEND}/totalpass-booking/publicar-clase`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ clase_id: clase.id, sucursal_id: sucursal, nombre, descripcion: form.descripcion, horario,
-        duracion_minutos: form.duracion_minutos, capacidad_max: form.capacidad_max, coach: nombreCoach || 'Navy Coach' }),
-    }).then(async r => r.ok ? { estado: 'ok' as const } : { estado: 'error' as const, mensaje: (await r.json().catch(() => ({}))).detail || `Error ${r.status}` })
-      .catch((x: any) => ({ estado: 'error' as const, mensaje: x.message }))
-
-    // 3. Cupos al día en las plataformas donde ya está publicada (descuenta los lugares de Fitpass)
+    // 3. Cupos al día en las plataformas donde ya está publicada (descuenta los lugares de Fitpass): en segundo plano
     if (fitpass > 0 && (pubWellhub || pubTotalpass)) {
-      await fetch(`${BACKEND}/sync/cupos`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clase_id: clase.id }) }).catch(() => {})
+      fetch(`${BACKEND}/sync/cupos`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clase_id: clase.id }) }).catch(() => {})
     }
 
-    await logActividad({
+    logActividad({
       tipo: 'clase_creada',
       descripcion: `${staff?.nombre} ${staff?.primer_apellido} creó la clase "${nombre}"${fitpass ? ` con ${fitpass} lugares de Fitpass` : ''}`,
       tabla: 'clases', accion: 'INSERT',
       metadata: { clase_id: clase.id, nombre, horario, duracion: form.duracion_minutos, capacidad: form.capacidad_max,
         fitpass, wellhub: wellhub.estado, totalpass: totalpass.estado },
       sucursal_id: sucursal, staff_id: staff?.id,
-    })
+    })?.catch?.(() => {})
     setResultado({ wellhub, totalpass, fitpass: fp })
     setCreando(false)
     onSuccess()

@@ -89,61 +89,23 @@ export default function ClientesPage() {
   const fetchClientes = async () => {
     setLoading(true)
     try {
-      const data = await fetchAllTableComplete('clientes', sucursalId)
+      // Antes: se descargaban TODAS las reservas (20 mil+, de mil en mil) y se cruzaban aquí contra cada cliente.
+      // Ahora la base regresa solo {cliente: [clases del mes, última visita, % asistencia]} en una respuesta,
+      // y se pide al mismo tiempo que los clientes.
+      const filtro = sucursalId && !['global', 'null', 'undefined'].includes(String(sucursalId).trim().toLowerCase()) ? sucursalId : null
+      const [data, asis] = await Promise.all([
+        fetchAllTableComplete('clientes', sucursalId),
+        supabase.rpc('clientes_asistencia', { p_suc: filtro }).then(r => (r.data || {}) as Record<string, [number, string | null, number]>),
+      ])
 
       if (data) {
-        const ahora = new Date()
-        const inicioMes = new Date(ahora.getFullYear(), ahora.getMonth(), 1)
-
-        const reservas = await fetchAllTableComplete('reservas')
-
         const enriquecidos = data.map(c => {
-          const misReservas = reservas?.filter(r => 
-            r.cliente_id === c.id || r.usuario_id === c.id
-          ) || []
-          
-          const misAsistencias = misReservas.filter(r => {
-            const st = String(r.estatus || r.status || '').toLowerCase().trim()
-            if (st.includes('cancel') || st.includes('no show') || st.includes('inasistencia')) return false
-            
-            const fRaw = r.fecha || r.horario || r.created_at
-            const fFecha = fRaw ? new Date(fRaw) : new Date(0)
-            
-            const esEstadoAsistio = ['asistió', 'asistio', 'asistida', 'completada', 'checkin'].includes(st)
-            const esPasadaValida = fFecha.getTime() > 0 && fFecha <= ahora
-
-            return esEstadoAsistio || esPasadaValida
-          })
-
-          const clasesMes = misAsistencias.filter(a => {
-            const f = a.fecha || a.horario || a.created_at
-            return f && new Date(f) >= inicioMes
-          }).length
-
-          const ultimasAsistencias = [...misAsistencias].sort((a, b) => {
-            const fA = new Date(a.fecha || a.horario || a.created_at).getTime()
-            const fB = new Date(b.fecha || b.horario || b.created_at).getTime()
-            return fB - fA
-          })
-
-          const ultimaVisita = ultimasAsistencias[0] 
-            ? (ultimasAsistencias[0].fecha || ultimasAsistencias[0].horario || ultimasAsistencias[0].created_at)
-            : undefined
-
-          const reservasValidas = misReservas.filter(r => {
-            const st = String(r.estatus || r.status || '').toLowerCase()
-            return !st.includes('cancel')
-          })
-
-          const asistenciaPct = reservasValidas.length > 0
-            ? Math.round((misAsistencias.length / reservasValidas.length) * 100)
-            : 0
-
+          const a = asis[c.id]
           return {
             ...c,
-            clases_mes: clasesMes,
-            ultima_visita: ultimaVisita,
-            asistencia_pct: asistenciaPct,
+            clases_mes: a ? a[0] : 0,
+            ultima_visita: a?.[1] || undefined,
+            asistencia_pct: a ? a[2] : 0,
           }
         })
 

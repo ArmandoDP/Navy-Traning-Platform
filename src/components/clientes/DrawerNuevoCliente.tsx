@@ -286,7 +286,7 @@ export default function DrawerNuevoCliente({ isOpen, onClose, onSuccess }: Props
       }).catch(() => {})
     }
 
-    await logActividad({
+    logActividad({
       tipo:        'cliente_creado_crm',
       descripcion: `${staff?.nombre} ${staff?.primer_apellido} creó al cliente "${nombreCompleto}" (${tipo === 'migracion' ? 'migración' : 'nuevo'})`,
       tabla:       'clientes',
@@ -294,7 +294,7 @@ export default function DrawerNuevoCliente({ isOpen, onClose, onSuccess }: Props
       metadata:    { cliente_id: cli.id, email, origen: tipo === 'migracion' ? 'Migración' : 'Nuevo', paquete: paquete?.nombre || null },
       sucursal_id: form.sucursal_id,
       staff_id:    staff?.id,
-    })
+    })?.catch?.(() => {})
     return { cli, paquete }
   }
 

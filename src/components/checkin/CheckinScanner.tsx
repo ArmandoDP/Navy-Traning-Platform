@@ -51,33 +51,40 @@ export default function CheckinScanner({ sucursalId, sucursalNombre, onCheckin }
     setActivo(false)
   }
 
-  // Loop de detección de QR
+  // Loop de detección de QR.
+  // Antes leía la imagen completa (1280×720) en CADA cuadro, ~60 veces por segundo: eso alentaba
+  // toda la computadora de recepción mientras la cámara estaba prendida. Ahora lee una imagen
+  // reducida (máx. 640 px) unas 7 veces por segundo: el QR se detecta igual de rápido.
   useEffect(() => {
     if (!activo) return
+    let ultimo = 0
+    const MAX_ANCHO = 640
+    const CADA_MS   = 140
 
-    const detectar = () => {
+    const detectar = (t: number) => {
+      rafRef.current = requestAnimationFrame(detectar)
+      if (t - ultimo < CADA_MS) return
+      ultimo = t
+
       const video  = videoRef.current
       const canvas = canvasRef.current
-      if (!video || !canvas || video.readyState !== video.HAVE_ENOUGH_DATA) {
-        rafRef.current = requestAnimationFrame(detectar)
-        return
-      }
+      if (!video || !canvas || video.readyState !== video.HAVE_ENOUGH_DATA || !video.videoWidth) return
 
-      canvas.width  = video.videoWidth
-      canvas.height = video.videoHeight
-      const ctx = canvas.getContext('2d')
+      const escala = Math.min(1, MAX_ANCHO / video.videoWidth)
+      const w = Math.round(video.videoWidth * escala), h = Math.round(video.videoHeight * escala)
+      if (canvas.width !== w)  canvas.width  = w
+      if (canvas.height !== h) canvas.height = h
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })
       if (!ctx) return
 
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-      const qr        = jsQR(imageData.data, imageData.width, imageData.height)
+      ctx.drawImage(video, 0, 0, w, h)
+      const imageData = ctx.getImageData(0, 0, w, h)
+      const qr        = jsQR(imageData.data, w, h, { inversionAttempts: 'dontInvert' })
 
-      if (qr && !procesandoRef.current) {
+      if (qr && qr.data && !procesandoRef.current) {
         procesandoRef.current = true
         detenerScanner()
-        onScanExito(qr.data)
-      } else {
-        rafRef.current = requestAnimationFrame(detectar)
+        onScanExito(qr.data.trim())
       }
     }
 
@@ -89,9 +96,10 @@ export default function CheckinScanner({ sucursalId, sucursalNombre, onCheckin }
     return () => detenerScanner()
   }, [])
 
+  const terminar = (r: any) => { setResultado(r); setProcesando(false); procesandoRef.current = false }
+
   const onScanExito = async (qrData: string) => {
     setProcesando(true)
-    console.log('QR data:', qrData)
 
     try {
       const { data: reserva, error: errReserva } = await supabase
@@ -102,33 +110,23 @@ export default function CheckinScanner({ sucursalId, sucursalNombre, onCheckin }
           clases(id, nombre_clase, horario, duracion_minutos, sucursal_id, sucursales(id, nombre, color))
         `)
         .eq('id', qrData)
-        .single()
-      
-      console.log('Reserva:', reserva, 'Error:', errReserva)
+        .maybeSingle()
 
-      if (errReserva || !reserva) {
-        setResultado({ tipo: 'error', mensaje: 'QR inválido — reserva no encontrada' })
-        setProcesando(false)
-        procesandoRef.current = false
-        return
-      }
+      if (errReserva || !reserva) return terminar({ tipo: 'error', mensaje: 'QR inválido — reserva no encontrada' })
 
       // Verificar que la clase es de hoy
       const hoy        = new Date().toDateString()
       const fechaClase = new Date(reserva.clases.horario).toDateString()
       if (hoy !== fechaClase) {
-        setResultado({
+        return terminar({
           tipo:    'error',
           mensaje: `Esta reserva es para ${new Date(reserva.clases.horario).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })}`,
         })
-        setProcesando(false)
-        procesandoRef.current = false
-        return
       }
 
       // Verificar sucursal
       if (sucursalId && reserva.clases.sucursal_id !== sucursalId) {
-        setResultado({
+        return terminar({
           tipo:    'sucursal_incorrecta',
           mensaje: `Este QR es para ${reserva.clases.sucursales.nombre}`,
           detalle: {
@@ -137,38 +135,37 @@ export default function CheckinScanner({ sucursalId, sucursalNombre, onCheckin }
             horario:  new Date(reserva.clases.horario).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }),
           }
         })
-        setProcesando(false)
-        procesandoRef.current = false
-        return
       }
 
-      // Verificar duplicado
-      const { data: checkinExistente } = await supabase
-        .from('asistencias')
-        .select('id')
-        .eq('cliente_id', reserva.cliente_id)
-        .eq('clase_id', reserva.clase_id)
-        .maybeSingle()
-      
-      // Después de verificar duplicado, agrega:
-      const { data: historial } = await supabase
-        .from('asistencias')
-        .select('fecha_checkin')
-        .eq('cliente_id', reserva.cliente_id)
-        .order('fecha_checkin', { ascending: false })
+      // Duplicado, total de visitas y las visitas recientes: las 3 al mismo tiempo.
+      // Antes eran 3 consultas en fila y una descargaba TODO el historial del cliente.
+      const hace60 = new Date(Date.now() - 60 * 86400000).toISOString()
+      const [{ data: yaEntro }, { count: total }, { data: recientes }] = await Promise.all([
+        supabase.from('asistencias').select('id')
+          .eq('cliente_id', reserva.cliente_id).eq('clase_id', reserva.clase_id).limit(1),
+        supabase.from('asistencias').select('id', { count: 'exact', head: true })
+          .eq('cliente_id', reserva.cliente_id),
+        supabase.from('asistencias').select('fecha_checkin')
+          .eq('cliente_id', reserva.cliente_id).gte('fecha_checkin', hace60)
+          .order('fecha_checkin', { ascending: false }),
+      ])
 
-      const totalClases  = historial?.length || 0
-      const ultimaVisita = historial?.[0]?.fecha_checkin || null
+      if (yaEntro && yaEntro.length > 0) {
+        return terminar({ tipo: 'duplicado', mensaje: `${reserva.clientes.nombre_completo} ya hizo check-in`, reserva })
+      }
 
-      // Calcular racha
+      const historial    = recientes || []
+      const totalClases  = total || 0
+      const ultimaVisita = historial[0]?.fecha_checkin || null
+
+      // Racha: días seguidos con visita (hasta hoy)
       let racha = 0
-      if (historial && historial.length > 0) {
-        const fechas = historial.map(a => new Date(a.fecha_checkin).toDateString())
-        const unique  = [...new Set(fechas)]
-        let hoy = new Date()
+      if (historial.length > 0) {
+        const unique = [...new Set(historial.map(a => new Date(a.fecha_checkin).toDateString()))]
+        let ref = new Date()
         for (const f of unique) {
-          const diff = Math.round((hoy.getTime() - new Date(f).getTime()) / (1000 * 3600 * 24))
-          if (diff <= 1) { racha++; hoy = new Date(f) }
+          const diff = Math.round((ref.getTime() - new Date(f).getTime()) / (1000 * 3600 * 24))
+          if (diff <= 1) { racha++; ref = new Date(f) }
           else break
         }
       }
@@ -176,50 +173,35 @@ export default function CheckinScanner({ sucursalId, sucursalNombre, onCheckin }
       // Promedio semanal (últimas 4 semanas)
       const hace4semanas = new Date()
       hace4semanas.setDate(hace4semanas.getDate() - 28)
-      const clases4sem = historial?.filter(a => new Date(a.fecha_checkin) >= hace4semanas).length || 0
+      const clases4sem  = historial.filter(a => new Date(a.fecha_checkin) >= hace4semanas).length
       const promSemanal = +(clases4sem / 4).toFixed(1)
 
-      if (checkinExistente) {
-        setResultado({
-          tipo:    'duplicado',
-          mensaje: `${reserva.clientes.nombre_completo} ya hizo check-in`,
-          reserva,
-        })
-        setProcesando(false)
-        procesandoRef.current = false
-        return
-      }
-
-      // Verificar si es nuevo cliente
-      const { count } = await supabase
-        .from('asistencias')
-        .select('id', { count: 'exact' })
-        .eq('cliente_id', reserva.cliente_id)
-
-      const esNuevo = (count || 0) === 0
-
+      const esNuevo        = totalClases === 0
       const esClaseMuestra = reserva.es_clase_muestra === true
-      
-      // Registrar check-in
-      await supabase.from('asistencias').insert({
-      cliente_id:    reserva.cliente_id,
-      clase_id:      reserva.clase_id,
-      sucursal_id:   reserva.clases.sucursal_id,
-      fecha_checkin: new Date().toISOString(),
-      es_clase_muestra: esClaseMuestra,  // ← agrega
-    })
 
-    await supabase.from('reservas').update({ estatus: 'Asistida' }).eq('id', reserva.id)
+      // Registrar check-in y marcar la reserva, al mismo tiempo.
+      // El estatus es 'Asistió' (el mismo que usa el detalle de la clase); antes aquí se guardaba 'Asistida'.
+      const [{ error: errIns }] = await Promise.all([
+        supabase.from('asistencias').insert({
+          cliente_id:       reserva.cliente_id,
+          clase_id:         reserva.clase_id,
+          sucursal_id:      reserva.clases.sucursal_id,
+          fecha_checkin:    new Date().toISOString(),
+          es_clase_muestra: esClaseMuestra,
+        }),
+        supabase.from('reservas').update({ estatus: 'Asistió' }).eq('id', reserva.id),
+      ])
+      if (errIns) return terminar({ tipo: 'error', mensaje: `No se pudo registrar el check-in: ${errIns.message}` })
 
-    onCheckin()
+      onCheckin()
 
-    if (esClaseMuestra) {
-      setResultado({ tipo: 'clase_muestra', reserva })
-    } else if (esNuevo) {
-      setNuevoCliente({ reserva, totalClases: 1, racha: 1, promSemanal: 0, ultimaVisita: null })
-    } else {
-      setResultado({ tipo: 'exito', reserva, totalClases, racha, promSemanal, ultimaVisita })
-    }
+      if (esClaseMuestra) {
+        setResultado({ tipo: 'clase_muestra', reserva })
+      } else if (esNuevo) {
+        setNuevoCliente({ reserva, totalClases: 1, racha: 1, promSemanal: 0, ultimaVisita: null })
+      } else {
+        setResultado({ tipo: 'exito', reserva, totalClases, racha, promSemanal, ultimaVisita })
+      }
 
     } catch (e: any) {
       setResultado({ tipo: 'error', mensaje: 'Error al procesar el check-in' })

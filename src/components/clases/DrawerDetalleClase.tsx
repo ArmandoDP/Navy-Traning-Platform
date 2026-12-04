@@ -62,7 +62,7 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
     if (!claseId) return
     if (!yaCargo.current) setLoading(true)
     try {
-      const [{ data: claseData }, { data: reservasData }, { data: asistData }, { data: spotsCRM }, { count: espera }] = await Promise.all([
+      const [{ data: claseData }, { data: reservasData }, { data: asistData }, { data: spotsCRM }, { count: espera }, hist] = await Promise.all([
         supabase.from('clases')
           .select('*, totalpass_occurrence_uuid, wellhub_slot_id, publicar_wellhub, staff(id, nombre, primer_apellido, nivel, foto_url), categorias_clase(nombre, color), sucursales(nombre)')
           .eq('id', claseId).single(),
@@ -81,6 +81,9 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
         // Lugares que el CRM guardó al reservar (tabla spots): la app guarda el suyo en la propia reserva (spot_id)
         supabase.from('spots').select('numero, cliente_id').eq('clase_id', claseId),
         supabase.from('lista_espera').select('id', { count: 'exact', head: true }).eq('clase_id', claseId).eq('estatus', 'Esperando'),
+        // Cuántas veces ha venido cada cliente de la clase: la base regresa solo los números
+        // (antes se descargaba cada asistencia de cada cliente, en cada cambio en vivo)
+        supabase.rpc('asistencias_por_clase', { p_clase: claseId }),
       ])
 
       if (claseData) setClase(claseData)
@@ -96,7 +99,10 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
 
       // Historial de asistencias totales por cliente
       const clienteIds = (reservasData || []).map((r: any) => r.clientes?.id || r.cliente_id).filter(Boolean)
-      if (clienteIds.length > 0) {
+      if (!hist.error && hist.data) {
+        setHistorialClientes(hist.data as Record<string, number>)
+      } else if (clienteIds.length > 0) {
+        // Respaldo por si todavía no se corre optimizacion_2.sql
         const { data: historial } = await supabase.from('asistencias').select('cliente_id').in('cliente_id', clienteIds)
         const conteo: Record<string, number> = {}
         for (const a of historial || []) if (a.cliente_id) conteo[a.cliente_id] = (conteo[a.cliente_id] || 0) + 1
@@ -145,46 +151,38 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
     const checkKey = reservaId || clienteId
     setCheckingIn(checkKey)
 
+    // Se ve al instante como "Asistió"; la base se pone al día por detrás
+    if (reservaId) setReservas(prev => prev.map(r => r.id === reservaId ? { ...r, estatus: 'Asistió' } : r))
+
     try {
-      // 1. Insertar en tabla asistencias
-      if (clienteId) {
-        // OJO: la tabla `asistencias` NO tiene columna reserva_id. Mandarla hacía fallar todo el insert
-        // (desde el 22-sep no se guardó ninguna asistencia) mientras la reserva sí quedaba como 'Asistió'.
-        const payloadAsistencia: any = {
-          cliente_id:       clienteId,
-          clase_id:         claseId,
-          fecha_checkin:    new Date().toISOString(),
-          sucursal_id:      clase?.sucursal_id || null,
-          staff_id:         clase?.coach_id || null,
-          es_clase_muestra: reservaObj?.es_clase_muestra || false,
-        }
+      // 1 y 2 al mismo tiempo: historial de asistencias y estatus de la reserva
+      // OJO: la tabla `asistencias` NO tiene columna reserva_id. Mandarla hacía fallar todo el insert
+      // (desde el 22-sep no se guardó ninguna asistencia) mientras la reserva sí quedaba como 'Asistió'.
+      const insertarAsistencia = clienteId
+        ? supabase.from('asistencias').insert([{
+            cliente_id:       clienteId,
+            clase_id:         claseId,
+            fecha_checkin:    new Date().toISOString(),
+            sucursal_id:      clase?.sucursal_id || null,
+            staff_id:         clase?.coach_id || null,
+            es_clase_muestra: reservaObj?.es_clase_muestra || false,
+          }])
+        : Promise.resolve({ error: null })
 
-        const { error: errAsistencia } = await supabase
-          .from('asistencias')
-          .insert([payloadAsistencia])
+      const actualizarReserva = reservaId
+        ? supabase.from('reservas').update({ estatus: 'Asistió' }).eq('id', reservaId)
+        : (clienteId && claseId)
+          ? supabase.from('reservas').update({ estatus: 'Asistió' }).eq('clase_id', claseId).eq('cliente_id', clienteId)
+          : Promise.resolve({ error: null })
 
-        if (errAsistencia) {
-          // Antes solo se dejaba en consola y nadie se enteraba de que no se guardaba
-          console.error('Error guardando la asistencia:', errAsistencia)
-          alert(`El check-in se marcó en la reserva, pero NO se pudo guardar en el historial de asistencias: ${errAsistencia.message}`)
-        }
+      const [{ error: errAsistencia }, { error: errRes }] = await Promise.all([insertarAsistencia, actualizarReserva]) as any[]
+
+      if (errAsistencia) {
+        // Antes solo se dejaba en consola y nadie se enteraba de que no se guardaba
+        console.error('Error guardando la asistencia:', errAsistencia)
+        alert(`El check-in se marcó en la reserva, pero NO se pudo guardar en el historial de asistencias: ${errAsistencia.message}`)
       }
-
-      // 2. Actualizar estatus en la tabla reservas
-      if (reservaId) {
-        const { error: errRes } = await supabase
-          .from('reservas')
-          .update({ estatus: 'Asistió' })
-          .eq('id', reservaId)
-          
-        if (errRes) console.error('Error actualizando reserva:', errRes)
-      } else if (clienteId && claseId) {
-        await supabase
-          .from('reservas')
-          .update({ estatus: 'Asistió' })
-          .eq('clase_id', claseId)
-          .eq('cliente_id', clienteId)
-      }
+      if (errRes) console.error('Error actualizando reserva:', errRes)
 
       // 3. Notificar a Wellhub si el canal es Wellhub
       if (origen === 'wellhub') {
@@ -207,7 +205,7 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
       console.error('Error general en check-in:', err)
     } finally {
       setCheckingIn(null)
-      await fetchData()
+      fetchData()          // sin esperar: el botón se libera ya
       onSuccess()
     }
   }
@@ -215,13 +213,16 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
   // No-show: el cliente no llegó. Solo cambia el estatus de la reserva a 'No Show'; NO la cancela
   // (no libera el lugar ni regresa la clase). Si llega tarde, el Check-in la pasa a 'Asistió'.
   const handleMarcarNoShow = async (reservaId: string) => {
+    const antes = reservas.find(r => r.id === reservaId)?.estatus
+    setReservas(prev => prev.map(r => r.id === reservaId ? { ...r, estatus: 'No Show' } : r))   // al instante
     const { error } = await supabase.from('reservas').update({ estatus: 'No Show' }).eq('id', reservaId)
     if (error) {
+      setReservas(prev => prev.map(r => r.id === reservaId ? { ...r, estatus: antes } : r))
       console.error('Error marcando No Show:', error)
       alert(`No se pudo registrar el No Show: ${error.message}`)
       return
     }
-    await fetchData()
+    fetchData()
     onSuccess()
   }
   const claseIniciada = Boolean(clase?.horario) && new Date(clase.horario).getTime() <= Date.now()

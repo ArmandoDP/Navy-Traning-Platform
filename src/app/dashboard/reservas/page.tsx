@@ -20,23 +20,22 @@ export default function ReservasPage() {
 
   const fetchReservas = async () => {
     setLoading(true)
+    // Solo las reservas de clases de los últimos 30 días en adelante, y la sucursal se filtra en la misma consulta
+    // (antes se pedían primero TODOS los ids de clases de la sucursal y se mandaban miles de ids en la URL).
+    const desde = new Date(Date.now() - 30 * 86400000).toISOString()
     let q = supabase
       .from('reservas')
       .select(`
         *,
         clientes(id, nombre_completo, email, telefono),
-        clases(id, nombre_clase, horario, tipo_clase, sucursal_id, sucursales(nombre, ciudad),
+        clases!inner(id, nombre_clase, horario, tipo_clase, sucursal_id, sucursales(nombre, ciudad),
           asistencias(id, cliente_id)
         )
       `)
+      .gte('clases.horario', desde)
       .order('created_at', { ascending: false })
 
-    if (sucursalId) {
-      const { data: claseIds } = await supabase.from('clases').select('id').eq('sucursal_id', sucursalId)
-      const ids = (claseIds || []).map((c: any) => c.id)
-      if (ids.length > 0) q = q.in('clase_id', ids)
-      else { setReservas([]); setLoading(false); return }
-    }
+    if (sucursalId) q = q.eq('clases.sucursal_id', sucursalId)
 
     const { data, error } = await q
     if (!error && data) setReservas(data)

@@ -1,23 +1,37 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase }            from '@/lib/supabase'
 import { useSucursal }         from '@/context/SucursalContext'
 import { Plus, Search, User, Calendar, MapPin, Mail, RefreshCw, Star } from 'lucide-react'
 import DrawerClaseMuestra, { ReservaAEditar } from '@/components/clases-muestra/DrawerClaseMuestra'
 import DrawerConvertirProspecto from '@/components/clases-muestra/DrawerConvertirProspecto'
 
+// Se cargan los más recientes primero, de POR_TANDA en POR_TANDA ("Mostrar más").
+// La búsqueda se hace en la base, así encuentra también a los más viejos.
+const POR_TANDA = 150
+
 export default function ClasesMuestraPage() {
-  const { sucursalId } = useSucursal()
+  const { sucursalId, cargando: cargandoSuc } = useSucursal()
   const [prospectos, setProspectos]               = useState<any[]>([])
   const [loading, setLoading]                     = useState(true)
   const [busqueda, setBusqueda]                   = useState('')
+  const [buscar, setBuscar]                       = useState('')      // la búsqueda ya "asentada" (300 ms)
+  const [limite, setLimite]                       = useState(POR_TANDA)
+  const [hayMas, setHayMas]                       = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [drawerConvertir, setDrawerConvertir] = useState(false)
   const [prospectoAConvertir, setProspectoAConvertir] = useState<any | null>(null)
   const [reservaAEditar, setReservaAEditar]       = useState<ReservaAEditar | null>(null)
+  const ultimo = useRef(0)
 
-  const fetchProspectos = async () => {
-    setLoading(true)
+  useEffect(() => {
+    const t = setTimeout(() => { setBuscar(busqueda.trim()); setLimite(POR_TANDA) }, 300)
+    return () => clearTimeout(t)
+  }, [busqueda])
+
+  const fetchProspectos = useCallback(async () => {
+    if (cargandoSuc) return
+    const id = ++ultimo.current
     let q = supabase
       .from('clientes')
       .select(`
@@ -30,22 +44,21 @@ export default function ClasesMuestraPage() {
       .eq('origen', 'Clase Muestra')
       .eq('reservas.es_clase_muestra', true)
       .order('created_at', { ascending: false })
+      .limit(limite + 1)                                  // uno extra para saber si hay más
 
-    if (sucursalId) {
-      q = q.eq('sucursal_id', sucursalId)
-    }
+    if (sucursalId) q = q.eq('sucursal_id', sucursalId)
+    const texto = buscar.replace(/[,()%*\\]/g, ' ').trim()
+    if (texto.length >= 2) q = q.or(`nombre_completo.ilike.%${texto}%,email.ilike.%${texto}%`)
 
     const { data } = await q
-    setProspectos(data || [])
+    if (id !== ultimo.current) return
+    const filas = data || []
+    setHayMas(filas.length > limite)
+    setProspectos(filas.slice(0, limite))
     setLoading(false)
-  }
+  }, [sucursalId, cargandoSuc, buscar, limite])
 
-  useEffect(() => { fetchProspectos() }, [sucursalId])
-
-  const filtrados = prospectos.filter(p =>
-    p.nombre_completo?.toLowerCase().includes(busqueda.toLowerCase()) ||
-    p.email?.toLowerCase().includes(busqueda.toLowerCase())
-  )
+  useEffect(() => { fetchProspectos() }, [fetchProspectos])
 
   const handleAbrirReagendar = (p: any, reserva: any) => {
     setReservaAEditar({
@@ -93,13 +106,13 @@ export default function ClasesMuestraPage() {
       {/* Lista */}
       {loading ? (
         <div className="text-center py-20 text-gray-400 text-sm">Cargando...</div>
-      ) : filtrados.length === 0 ? (
+      ) : prospectos.length === 0 ? (
         <div className="text-center py-20">
           <div className="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
             <User size={28} className="text-gray-300"/>
           </div>
-          <p className="text-gray-400 text-sm">Sin prospectos registrados</p>
-          <p className="text-gray-300 text-xs mt-1">Registra la primera clase muestra</p>
+          <p className="text-gray-400 text-sm">{buscar ? 'Nadie coincide con la búsqueda' : 'Sin prospectos registrados'}</p>
+          {!buscar && <p className="text-gray-300 text-xs mt-1">Registra la primera clase muestra</p>}
         </div>
       ) : (
         <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
@@ -115,7 +128,7 @@ export default function ClasesMuestraPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {filtrados.map(p => {
+              {prospectos.map(p => {
                 const reserva = p.reservas?.[0]
                 const clase   = reserva?.clases
                 return (
@@ -187,10 +200,18 @@ export default function ClasesMuestraPage() {
               })}
             </tbody>
           </table>
+          {hayMas && (
+            <div className="border-t border-gray-100 p-3 text-center">
+              <button onClick={() => setLimite(l => l + POR_TANDA)}
+                className="rounded-xl border border-gray-200 px-4 py-2 text-xs font-bold text-gray-700 hover:bg-gray-50">
+                Mostrar más
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      <DrawerClaseMuestra 
+      <DrawerClaseMuestra
         isOpen={drawerOpen}
         onClose={() => { setDrawerOpen(false); setReservaAEditar(null); }}
         onSuccess={() => { setDrawerOpen(false); setReservaAEditar(null); fetchProspectos(); }}

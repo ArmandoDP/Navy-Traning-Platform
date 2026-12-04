@@ -1,6 +1,6 @@
 'use client'
 // src/app/dashboard/actividad/page.tsx
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase }            from '@/lib/supabase'
 import { useSucursal }         from '@/context/SucursalContext'
 import {
@@ -89,17 +89,19 @@ const TABLAS = ['todas', 'clases', 'reservas', 'clientes', 'membresias', 'pagos'
 interface StaffOpt { id: string; nombre: string; primer_apellido: string | null }
 
 export default function ActividadPage() {
-  const { sucursalId } = useSucursal()
+  const { sucursalId, cargando: cargandoSuc } = useSucursal()
   const [logs,        setLogs]        = useState<any[]>([])
   const [loading,     setLoading]     = useState(true)
   const [tablaFiltro, setTablaFiltro] = useState('todas')
   const [busqueda,    setBusqueda]    = useState('')
+  const [buscar,      setBuscar]      = useState('')     // la búsqueda ya "asentada" (400 ms después de teclear)
   const [staffFiltro, setStaffFiltro] = useState('')
   const [soloStaff,   setSoloStaff]   = useState(true)
   const [desde,       setDesde]       = useState('')
   const [hasta,       setHasta]       = useState('')
   const [pagina,      setPagina]      = useState(0)
   const [staffList,   setStaffList]   = useState<StaffOpt[]>([])
+  const ultimo = useRef(0)
   const POR_PAGINA = 50
 
   useEffect(() => {
@@ -107,33 +109,42 @@ export default function ActividadPage() {
       .then(({ data }) => setStaffList(data || []))
   }, [])
 
-  const fetchLogs = async () => {
+  useEffect(() => {
+    const t = setTimeout(() => { setBuscar(busqueda.trim()); setPagina(0) }, 400)
+    return () => clearTimeout(t)
+  }, [busqueda])
+
+  // Una sola petición por cambio (antes al abrir se pedía dos veces, y al buscar a veces tres),
+  // y si llegan respuestas viejas tarde, se ignoran.
+  const fetchLogs = useCallback(async () => {
+    if (cargandoSuc) return
+    const id = ++ultimo.current
     setLoading(true)
     const params = new URLSearchParams()
     if (sucursalId)              params.set('sucursal', sucursalId)
     if (tablaFiltro !== 'todas') params.set('tabla', tablaFiltro)
-    if (busqueda)                params.set('busqueda', busqueda)
+    if (buscar)                  params.set('busqueda', buscar)
     if (staffFiltro)             params.set('staff', staffFiltro)
     if (soloStaff)               params.set('soloStaff', '1')
     if (desde)                   params.set('desde', desde)
     if (hasta)                   params.set('hasta', hasta)
     params.set('pagina', String(pagina))
 
+    let filas: any[] = []
     try {
-      const res  = await fetch(`/api/actividad?${params}`)
+      const { data: { session } } = await supabase.auth.getSession()     // local, no va a internet
+      const res  = await fetch(`/api/actividad?${params}`, {
+        headers: { Authorization: `Bearer ${session?.access_token ?? ''}` },
+      })
       const data = await res.json()
-      setLogs(Array.isArray(data) ? data : [])
-    } catch {
-      setLogs([])
-    }
+      filas = Array.isArray(data) ? data : []
+    } catch {}
+    if (id !== ultimo.current) return
+    setLogs(filas)
     setLoading(false)
-  }
+  }, [sucursalId, cargandoSuc, tablaFiltro, buscar, staffFiltro, soloStaff, desde, hasta, pagina])
 
-  useEffect(() => { fetchLogs() }, [sucursalId, tablaFiltro, staffFiltro, soloStaff, desde, hasta, pagina])
-  useEffect(() => {
-    const t = setTimeout(() => { setPagina(0); fetchLogs() }, 400)
-    return () => clearTimeout(t)
-  }, [busqueda])
+  useEffect(() => { fetchLogs() }, [fetchLogs])
 
   const quien = (log: any) => {
     if (log.staff) {
@@ -206,7 +217,7 @@ export default function ActividadPage() {
 
       {/* Tabla */}
       <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
-        {loading ? (
+        {loading && logs.length === 0 ? (
           <div className="flex items-center justify-center py-20 text-gray-400 text-sm">Cargando...</div>
         ) : logs.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 gap-3">
@@ -214,7 +225,7 @@ export default function ActividadPage() {
             <p className="text-gray-400 text-sm">Sin actividad con estos filtros</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className={`overflow-x-auto transition-opacity ${loading ? 'opacity-50' : ''}`}>
             <table className="w-full">
               <thead>
                 <tr className="border-b border-gray-100 bg-gray-50">

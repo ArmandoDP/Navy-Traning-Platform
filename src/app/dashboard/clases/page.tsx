@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useSucursal } from '@/context/SucursalContext'
 import { Plus, ChevronLeft, ChevronRight, Filter, RefreshCw, Copy, Trash2 } from 'lucide-react'
@@ -52,13 +52,20 @@ export default function ClasesPage() {
 
   // `silencioso`: recarga sin tapar la pantalla con "Cargando…" (antes cada acción dentro de una clase cerraba el panel
   // y descargaba TODAS las clases con TODAS sus reservas otra vez).
+  // Solo las clases del mes que se está viendo (con una semana de margen a cada lado),
+  // en vez de TODAS las clases de la historia cada vez que se abre la pantalla.
+  const claveMes = `${fecha.getFullYear()}-${fecha.getMonth()}`
   const fetchClases = async (silencioso = false) => {
     if (!silencioso) setLoading(true)
+    const ini = new Date(fecha.getFullYear(), fecha.getMonth(), 1); ini.setDate(ini.getDate() - 7)
+    const fin = new Date(fecha.getFullYear(), fecha.getMonth() + 1, 1); fin.setDate(fin.getDate() + 7)
     // Ya no se trae la lista de reservas de cada clase (casi 9,000 filas): la base mantiene `espacios_ocupados`
     // (reservas no canceladas) con un trigger, y es lo único que las listas necesitan.
     let q = supabase
       .from('clases')
       .select('*, estado_actual, wellhub_slot_id, totalpass_occurrence_uuid, publicar_wellhub, staff(nombre, primer_apellido), rooms(nombre, capacidad)')
+      .gte('horario', ini.toISOString())
+      .lt('horario', fin.toISOString())
       .order('horario')
     if (sucursalId) q = q.eq('sucursal_id', sucursalId)
     const { data, error } = await q
@@ -68,6 +75,11 @@ export default function ClasesPage() {
   const recargar = () => fetchClases(true)
 
   useEffect(() => { setClases([]); fetchClases() }, [sucursalId])   // otra sucursal: sí se muestra "Cargando…"
+  const primeraVez = useRef(true)
+  useEffect(() => {                                                  // otro mes: se trae ese mes sin tapar la pantalla
+    if (primeraVez.current) { primeraVez.current = false; return }
+    fetchClases(true)
+  }, [claveMes])
 
   // Métricas rápidas
   const totalClases    = clases.length

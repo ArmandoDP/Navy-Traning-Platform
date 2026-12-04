@@ -40,9 +40,11 @@ export default function CheckinClasesHoy({ sucursalId, onCheckin }: Props) {
 
   useEffect(() => {
     fetchClases()
-    // Refrescar cada minuto
-    const interval = setInterval(fetchClases, 60000)
-    return () => clearInterval(interval)
+    // Refrescar cada minuto, solo si la pestaña está a la vista; al volver a ella, se refresca ya
+    const interval = setInterval(() => { if (!document.hidden) fetchClases() }, 60000)
+    const alVolver = () => { if (!document.hidden) fetchClases() }
+    document.addEventListener('visibilitychange', alVolver)
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', alVolver) }
   }, [sucursalId])
 
   const ahora      = new Date()

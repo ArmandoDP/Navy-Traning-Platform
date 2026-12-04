@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo, useDeferredValue } from 'react'
 import { ChevronRight, ChevronLeft, ChevronRight as ChevronR, Wifi, Smartphone, Users, TrendingUp, Clock, Calendar, Star } from 'lucide-react'
 import { BadgeSucursal, AsistenciaBar } from './ClientesBadges'
 import ClientesFilters from './ClientesFilters'
@@ -119,7 +119,11 @@ export default function ClientesTabla({
   const diasDesde = (f: string) => Math.round((Date.parse(diaCDMX(hoy)) - Date.parse(diaCDMX(f))) / 86400000)
   hoy.setHours(0, 0, 0, 0)
 
-  const porTab = clientes.filter(c => {
+  // Lo que se teclea en el buscador se aplica "con calma": la caja de texto nunca se traba,
+  // y el filtrado/orden solo se recalcula cuando cambian los clientes, la pestaña o los filtros.
+  const filtrosDif = useDeferredValue(filtros)
+
+  const porTab = useMemo(() => clientes.filter(c => {
     if (tab === 'todo') return true
     if (tab === 'vence7') {
       const fechaVenc = getFechaVencimientoReal(c)
@@ -129,9 +133,9 @@ export default function ClientesTabla({
     }
     if (tab === 'riesgo') return (c.asistencia_pct || 0) < 50
     return true
-  })
+  }), [clientes, tab]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const filtrados = porTab.filter(c => {
+  const filtrados = useMemo(() => { const filtros = filtrosDif; return porTab.filter(c => {
     // 🧹 Limpiamos espacios múltiples y recortamos extremos tanto en la consulta como en el registro del cliente
     const q = (filtros.nombre || '').toLowerCase().trim().replace(/\s+/g, ' ')
     const nombreCompleto = `${c.nombre_completo || ''} ${(c as any).nombre || ''} ${(c as any).primer_apellido || ''} ${(c as any).segundo_apellido || ''}`.toLowerCase().replace(/\s+/g, ' ')
@@ -154,19 +158,21 @@ export default function ClientesTabla({
       (!filtros.canal || getCanal(c) === filtros.canal) &&
       (!filtros.estado || estadoDe(c) === filtros.estado)
     )
-  })
+  }) }, [porTab, filtrosDif])
 
   useEffect(() => {
     if (onFiltradosChange) onFiltradosChange(filtrados)
-  }, [tab, filtros, clientes])
+  }, [filtrados]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ordenados = [...filtrados].sort((a, b) => {
-    if (!orden.col) return 0
+  const ordenados = useMemo(() => !orden.col ? filtrados : [...filtrados].sort((a, b) => {
     const va = getSortVal(a, orden.col)
     const vb = getSortVal(b, orden.col)
     if (typeof va === 'number') return orden.dir === 'asc' ? va - (vb as number) : (vb as number) - va
     return orden.dir === 'asc' ? String(va).localeCompare(String(vb)) : String(vb).localeCompare(String(va))
-  })
+  }), [filtrados, orden])
+
+  // % con tarjeta guardada (antes se recorría la lista completa en cada dibujo)
+  const pctTarjeta = useMemo(() => filtrados.length ? Math.round(filtrados.filter(c => c.tarjeta_guardada).length * 100 / filtrados.length) : 0, [filtrados])
 
   const totalPags = Math.max(Math.ceil(ordenados.length / POR_PAGINA), 1)
   const paginados = ordenados.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA)
@@ -287,7 +293,7 @@ export default function ClientesTabla({
               <th className="px-2.5 py-2.5 xl:px-4 xl:py-3 cursor-pointer hover:text-gray-700" onClick={() => toggleOrden('estado')}>Estado {sortIcon('estado')}</th>
               <th className="px-2.5 py-2.5 xl:px-4 xl:py-3 cursor-pointer hover:text-gray-700 whitespace-nowrap" onClick={() => toggleOrden('tarjeta')}
                 title="Quién ya guardó su tarjeta para pagar y renovar desde la app">
-                💳 Tarjeta <span className="normal-case font-semibold text-gray-300">· {filtrados.length ? Math.round(filtrados.filter(c => c.tarjeta_guardada).length * 100 / filtrados.length) : 0}%</span> {sortIcon('tarjeta')}
+                💳 Tarjeta <span className="normal-case font-semibold text-gray-300">· {pctTarjeta}%</span> {sortIcon('tarjeta')}
               </th>
               <th className="hidden xl:table-cell px-2.5 py-2.5 xl:px-4 xl:py-3 cursor-pointer hover:text-gray-700" onClick={() => toggleOrden('asistencia')}>
                 <div className="flex items-center gap-1"><TrendingUp size={11}/> Asistencia {sortIcon('asistencia')}</div>

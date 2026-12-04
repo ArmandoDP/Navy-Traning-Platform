@@ -1,15 +1,18 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase }            from '@/lib/supabase'
 import { useSucursal }         from '@/context/SucursalContext'
 import CheckinLayout           from '@/components/checkin/CheckinLayout'
 
 export default function CheckinPage() {
-  const { sucursalId, sucursalActiva } = useSucursal()
+  const { sucursalId, sucursalActiva, cargando: cargandoSuc } = useSucursal()
   const [checkins, setCheckins]        = useState<any[]>([])
   const [loading,  setLoading]         = useState(true)
+  const ultimo = useRef(0)
 
-  const fetchCheckins = async () => {
+  const fetchCheckins = useCallback(async () => {
+    if (cargandoSuc) return
+    const id = ++ultimo.current
     let q = supabase
       .from('asistencias')
       .select(`
@@ -24,24 +27,30 @@ export default function CheckinPage() {
     if (sucursalId) q = q.eq('sucursal_id', sucursalId)
 
     const { data } = await q
+    if (id !== ultimo.current) return                 // llegó una respuesta más nueva
     if (data) setCheckins(data)
     setLoading(false)
-  }
+  }, [sucursalId, cargandoSuc])
 
   useEffect(() => {
+    if (cargandoSuc) return
     fetchCheckins()
 
-    // Realtime
-    const channel = supabase.channel('checkins-realtime')
+    // En vivo, solo los check-ins de ESTA sucursal (antes cualquier check-in de cualquier sucursal
+    // recargaba la lista). Varios seguidos = una sola recarga.
+    let t: ReturnType<typeof setTimeout> | null = null
+    const recargar = () => { if (t) clearTimeout(t); t = setTimeout(fetchCheckins, 500) }
+    const channel = supabase.channel(`checkins-${sucursalId ?? 'todas'}`)
       .on('postgres_changes', {
         event:  'INSERT',
         schema: 'public',
         table:  'asistencias',
-      }, () => fetchCheckins())
+        ...(sucursalId ? { filter: `sucursal_id=eq.${sucursalId}` } : {}),
+      }, recargar)
       .subscribe()
 
-    return () => { supabase.removeChannel(channel) }
-  }, [sucursalId])
+    return () => { if (t) clearTimeout(t); supabase.removeChannel(channel) }
+  }, [sucursalId, cargandoSuc, fetchCheckins])
 
   return (
     <div className="space-y-5">

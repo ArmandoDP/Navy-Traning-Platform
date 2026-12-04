@@ -3,7 +3,7 @@
 // Módulo de Staff (solo Dirección y Managers).
 // Parte 1: Equipo · Parte 2: Horarios, Checadas (faltas y retardos) y Festivos.
 // Parte 3: Tarifas y bonos · Parte 4: Quincena.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Plus, Download, RefreshCw, Clock, Coins, ScanLine, FileSpreadsheet, CalendarDays } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
@@ -32,36 +32,48 @@ const PESTANAS: { v: Pestana; l: string; icono: React.ElementType }[] = [
 ]
 
 export default function StaffPage() {
-  const { sucursalId, sucursalActiva, sucursales } = useSucursal()
+  const { sucursalId, sucursalActiva, sucursales, cargando: cargandoSuc } = useSucursal()
   const { staff: yo } = useAuth()
   const direccion = esDireccion(yo?.rol)
   const [pestana, setPestana] = useState<Pestana>('equipo')
-  const [staff, setStaff] = useState<any[]>([])
+  const [todos, setTodos] = useState<any[]>([])
   const [resumen, setResumen] = useState<{ quincena?: any; personas: Record<string, any> }>({ personas: {} })
   const [cargando, setCargando] = useState(true)
   const [aviso, setAviso] = useState<string | null>(null)
   const [perfilId, setPerfilId] = useState<string | null>(null)
   const [form, setForm] = useState<{ abierto: boolean; empleado: any | null }>({ abierto: false, empleado: null })
+  const ultimoResumen = useRef(0)
 
-  const cargar = useCallback(async (primera = false) => {
-    if (primera) setCargando(true)
-    const [{ data, error }, r] = await Promise.all([
-      supabase.from('staff')
-        .select('id, nombre, primer_apellido, segundo_apellido, email, telefono, tipo, nivel, rol, estatus, tipo_pago, sueldo_fijo, tarifa_hora, supabase_user_id, foto_url, fecha_ingreso, sucursal_asignada_id, staff_sucursales(sucursales(id, nombre, color))')
-        .order('nombre'),
-      backend(`/staff-admin/equipo${sucursalId ? `?sucursal_id=${sucursalId}` : ''}`)
-        .catch((e: any) => { setAviso(e.message); return { personas: {} } }),
-    ])
-    if (!error && data) {
-      setStaff(sucursalId
-        ? data.filter((s: any) => s.sucursal_asignada_id === sucursalId || (s.staff_sucursales || []).some((x: any) => x.sucursales?.id === sucursalId))
-        : data)
-    }
-    setResumen(r || { personas: {} })
+  // El equipo se trae UNA vez (no depende de la sucursal: solo se filtra en pantalla).
+  const cargarEquipo = useCallback(async () => {
+    const { data, error } = await supabase.from('staff')
+      .select('id, nombre, primer_apellido, segundo_apellido, email, telefono, tipo, nivel, rol, estatus, tipo_pago, sueldo_fijo, tarifa_hora, supabase_user_id, foto_url, fecha_ingreso, sucursal_asignada_id, staff_sucursales(sucursales(id, nombre, color))')
+      .order('nombre')
+    if (!error && data) setTodos(data)
     setCargando(false)
-  }, [sucursalId])
+  }, [])
 
-  useEffect(() => { cargar(true) }, [cargar])
+  // Lo del checador (adentro, clases de la quincena) viene del backend y SÍ depende de la sucursal.
+  // Ya no detiene la pantalla: la lista aparece en cuanto llega el equipo y los números se llenan después.
+  const cargarResumen = useCallback(async () => {
+    if (cargandoSuc) return
+    const id = ++ultimoResumen.current
+    try {
+      const r = await backend(`/staff-admin/equipo${sucursalId ? `?sucursal_id=${sucursalId}` : ''}`)
+      if (id !== ultimoResumen.current) return
+      setResumen(r || { personas: {} }); setAviso(null)
+    } catch (e: any) {
+      if (id === ultimoResumen.current) setAviso(e.message)
+    }
+  }, [sucursalId, cargandoSuc])
+
+  useEffect(() => { cargarEquipo() }, [cargarEquipo])
+  useEffect(() => { cargarResumen() }, [cargarResumen])
+  const cargar = () => { cargarEquipo(); cargarResumen() }
+
+  const staff = useMemo(() => sucursalId
+    ? todos.filter((s: any) => s.sucursal_asignada_id === sucursalId || (s.staff_sucursales || []).some((x: any) => x.sucursales?.id === sucursalId))
+    : todos, [todos, sucursalId])
 
   const activos = staff.filter(s => (s.estatus || 'Activo') === 'Activo')
   const coaches = activos.filter(s => grupo(s) === 'coach')
@@ -86,7 +98,7 @@ export default function StaffPage() {
     a.click()
   }
 
-  if (cargando) return (
+  if (cargando || cargandoSuc) return (
     <div className="flex h-64 items-center justify-center gap-2 text-gray-400"><RefreshCw size={16} className="animate-spin" /> Cargando staff…</div>
   )
 

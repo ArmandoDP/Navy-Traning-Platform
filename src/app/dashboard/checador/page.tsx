@@ -89,7 +89,7 @@ function Tablero({ sucursalId, nombre }: { sucursalId: string; nombre: string })
 
   useEffect(() => { nuevoQr(); return () => { if (timerQr.current) clearTimeout(timerQr.current) } }, [nuevoQr])
 
-  // Cada 2 s: ¿alguien checó? Si hubo un movimiento nuevo: QR nuevo y tablero al día.
+  // Cada 4 s: ¿alguien checó? Si hubo un movimiento nuevo: QR nuevo y tablero al día.
   useEffect(() => {
     let vivo = true
     const revisar = async () => {
@@ -101,8 +101,9 @@ function Tablero({ sucursalId, nombre }: { sucursalId: string; nombre: string })
       } catch {}
     }
     revisar(); cargarTablero()
-    const a = setInterval(revisar, 2000)
-    const b = setInterval(cargarTablero, 20000)
+    // Cada 4 s basta para renovar el QR cuando alguien checa; el tablero completo cada 30 s
+    const a = setInterval(revisar, 4000)
+    const b = setInterval(cargarTablero, 30000)
     return () => { vivo = false; clearInterval(a); clearInterval(b) }
   }, [sucursalId, nuevoQr, cargarTablero])
 

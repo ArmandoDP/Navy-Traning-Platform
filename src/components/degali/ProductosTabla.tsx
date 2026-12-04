@@ -38,36 +38,36 @@ export default function ProductosTabla({ sucursalId }: Props) {
     fetchProductos()
   }, [sucursalId])
 
+  // Productos e inventario al mismo tiempo (antes uno después del otro).
+  // Solo la primera vez se ve "Cargando…"; después de editar/copiar, la tabla se actualiza sola.
   const fetchProductos = async () => {
-    setLoading(true)
-    const { data } = await supabase
-      .from('productos')
-      .select(`
-        *,
-        producto_precios(precio_venta, costo_total, sucursal_id, activo),
-        receta_ingredientes(
-          cantidad, unidad, insumo_id,
-          insumos(nombre, unidad)
-        )
-      `)
-      .order('categoria')
+    if (productos.length === 0) setLoading(true)
+    const [{ data }, { data: inv }] = await Promise.all([
+      supabase
+        .from('productos')
+        .select(`
+          *,
+          producto_precios(precio_venta, costo_total, sucursal_id, activo),
+          receta_ingredientes(
+            cantidad, unidad, insumo_id,
+            insumos(nombre, unidad)
+          )
+        `)
+        .order('categoria'),
+      sucursalId
+        ? supabase.from('inventario_insumos').select('insumo_id, stock_actual').eq('sucursal_id', sucursalId)
+        : Promise.resolve({ data: null as any[] | null }),
+    ])
 
     if (data) {
       setProductos(data)
-      if (sucursalId) calcularCapacidad(data, sucursalId)
+      if (inv) setCapacidad(calcularCapacidad(data, inv))
     }
     setLoading(false)
   }
 
-  const calcularCapacidad = async (prods: any[], sucId: string) => {
-    // Traer inventario actual
-    const { data: inv } = await supabase
-      .from('inventario_insumos')
-      .select('insumo_id, stock_actual')
-      .eq('sucursal_id', sucId)
-
-    if (!inv) return
-
+  // Cuántos de cada producto se pueden hacer con el inventario actual
+  const calcularCapacidad = (prods: any[], inv: any[]) => {
     const stockMap: Record<string, number> = {}
     inv.forEach(i => { stockMap[i.insumo_id] = i.stock_actual })
 
@@ -82,7 +82,7 @@ export default function ProductosTabla({ sucursalId }: Props) {
       }
       caps[p.id] = minCapacidad === Infinity ? 0 : minCapacidad
     })
-    setCapacidad(caps)
+    return caps
   }
 
   // Un producto se vende en la sucursal si tiene precio activo aquí
@@ -112,13 +112,13 @@ export default function ProductosTabla({ sucursalId }: Props) {
     const { error: err2 } = await supabase.from('producto_precios')
       .upsert(nuevas, { onConflict: 'producto_id,sucursal_id', ignoreDuplicates: true })
     if (err2) { setAviso('No se pudo copiar el menú: ' + err2.message); setCopiando(false); return }
-    await logActividad({
+    logActividad({
       tipo: 'menu_copiado',
       descripcion: `${staff?.nombre} ${staff?.primer_apellido} copió el menú de ${origen?.nombre} a ${destino?.nombre}`,
       tabla: 'producto_precios', accion: 'INSERT',
       metadata: { origen: origenCopia, destino: sucursalId, productos: nuevas.length },
       sucursal_id: sucursalId, staff_id: staff?.id,
-    })
+    })?.catch?.(() => {})
     setAviso(`Listo: se revisaron ${nuevas.length} productos de ${origen?.nombre}`)
     setOrigenCopia(''); setCopiando(false)
     fetchProductos()

@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
 import { X, Search, User, Wallet, Loader2 } from 'lucide-react'
 import { logActividad } from '@/lib/log-actividad'
@@ -57,12 +57,18 @@ export default function ModalNuevaVenta({ carrito, total, sucursalId, onClose, o
   const totalFinal = carrito.reduce((t, i) => t + precioDe(i) * i.cantidad, 0)
   const ahorro = total - totalFinal
 
-  const buscarCliente = async (q: string) => {
+  // Busca 300 ms después de dejar de teclear (antes, una consulta por cada letra)
+  const timerBusqueda = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const buscarCliente = (q: string) => {
     setBusquedaCliente(q)
-    if (q.length < 2) { setClientes([]); return }
-    const { data } = await supabase.from('clientes').select('id, nombre_completo, email')
-      .or(`nombre_completo.ilike.%${q}%,email.ilike.%${q}%`).limit(5)
-    setClientes(data || [])
+    if (timerBusqueda.current) clearTimeout(timerBusqueda.current)
+    const texto = q.replace(/[,()%*\\]/g, ' ').trim()
+    if (texto.length < 2) { setClientes([]); return }
+    timerBusqueda.current = setTimeout(async () => {
+      const { data } = await supabase.from('clientes').select('id, nombre_completo, email')
+        .or(`nombre_completo.ilike.%${texto}%,email.ilike.%${texto}%`).limit(5)
+      setClientes(data || [])
+    }, 300)
   }
 
   // Al elegir cliente, se revisa si tiene tarjeta guardada (y se propone cobrarle ahí)
@@ -82,45 +88,60 @@ export default function ModalNuevaVenta({ carrito, total, sucursalId, onClose, o
     if (metodoPago === 'tarjeta') setMetodoPago('terminal')
   }
 
+  // Antes: una llamada a la base por CADA ingrediente de CADA pieza, una tras otra
+  // (3 smoothies de 6 ingredientes = 18 llamadas en fila). Ahora se suma lo que lleva cada insumo
+  // y se descuenta todo al mismo tiempo. El total descontado es exactamente el mismo.
   const descontarInventario = async () => {
+    const porInsumo: Record<string, number> = {}
+    const llamadas: PromiseLike<any>[] = []
     for (const item of carrito) {
       if (item.tipo === 'con_receta') {
-        for (let q = 0; q < item.cantidad; q++) {
-          for (const ing of (item.receta_ingredientes || [])) {
-            await supabase.rpc('decrementar_inventario', {
-              p_insumo_id: ing.insumo_id, p_sucursal_id: sucursalId, p_cantidad: ing.cantidad,
-            })
-          }
+        for (const ing of (item.receta_ingredientes || [])) {
+          if (!ing.insumo_id) continue
+          porInsumo[ing.insumo_id] = (porInsumo[ing.insumo_id] || 0) + Number(ing.cantidad || 0) * item.cantidad
         }
       } else if (item.tipo === 'simple') {
-        await supabase.rpc('decrementar_inventario_producto', {
+        llamadas.push(supabase.rpc('decrementar_inventario_producto', {
           p_producto_id: item.id, p_sucursal_id: sucursalId, p_cantidad: item.cantidad,
-        })
+        }))
       }
     }
+    for (const [insumo, cantidad] of Object.entries(porInsumo)) {
+      llamadas.push(supabase.rpc('decrementar_inventario', {
+        p_insumo_id: insumo, p_sucursal_id: sucursalId, p_cantidad: cantidad,
+      }))
+    }
+    const res = await Promise.all(llamadas)
+    const fallo = res.find((x: any) => x?.error)
+    if (fallo) console.error('No se pudo descontar inventario:', fallo.error)
   }
 
   const handleCobrar = async () => {
     if (!sucursalId) { setError('Elige una sucursal antes de cobrar: toda venta de The Galley se guarda en una sucursal.'); return }
-    if (metodoPago === 'terminal' && !numeroOperacion) return
+    if (metodoPago === 'terminal' && !numeroOperacion.trim()) { setError('Escribe el número de operación del ticket de la terminal.'); return }
     if (metodoPago === 'tarjeta' && (!clienteSel || !tarjeta)) return
     setProcesando(true); setError('')
 
     // 1. Venta (con tarjeta queda pendiente hasta que el cobro pase)
-    const { data: venta } = await supabase.from('ventas').insert({
+    const { data: venta, error: errVenta } = await supabase.from('ventas').insert({
       sucursal_id:      sucursalId,
       cliente_id:       clienteSel?.id || null,
       total:            totalFinal,
       metodo_pago:      metodoPago,
-      numero_operacion: numeroOperacion || null,
+      numero_operacion: numeroOperacion.trim() || null,
       estatus:          metodoPago === 'tarjeta' ? 'Pendiente' : 'Completada',
     }).select().single()
-    if (!venta) { setError('No se pudo registrar la venta.'); setProcesando(false); return }
+    if (!venta) {
+      // Se muestra el motivo real (antes solo decía "No se pudo registrar la venta")
+      setError(`No se pudo registrar la venta${errVenta?.message ? `: ${errVenta.message}` : '.'}`)
+      setProcesando(false); return
+    }
 
-    await supabase.from('venta_items').insert(carrito.map(i => ({
+    const { error: errItems } = await supabase.from('venta_items').insert(carrito.map(i => ({
       venta_id: venta.id, producto_id: i.id, cantidad: i.cantidad,
       precio_unitario: precioDe(i), subtotal: precioDe(i) * i.cantidad,
     })))
+    if (errItems) console.error('No se guardaron los productos de la venta:', errItems)
     if (Object.keys(promos).length) {
       api('/promociones/uso-venta', 'POST', { venta_id: venta.id, cliente_id: clienteSel?.id || null,
         items: carrito.filter(i => promos[i.id]).map(i => ({ producto_id: i.id, promocion_id: promos[i.id].promocion_id,
@@ -163,7 +184,7 @@ export default function ModalNuevaVenta({ carrito, total, sucursalId, onClose, o
       }).catch(() => {})
     }
 
-    await logActividad({
+    logActividad({
       tipo:        'venta_galley',
       descripcion: `${staff?.nombre} ${staff?.primer_apellido} registró venta de $${totalFinal} (${metodoPago === 'tarjeta' ? 'tarjeta guardada' : metodoPago})${clienteSel ? ` para "${clienteSel.nombre_completo}"` : ''}`,
       tabla:       'ventas',
@@ -174,7 +195,7 @@ export default function ModalNuevaVenta({ carrito, total, sucursalId, onClose, o
       },
       sucursal_id: sucursalId,
       staff_id:    staff?.id,
-    })
+    })?.catch?.(() => {})
     setProcesando(false)
     onVentaCreada()
   }
@@ -275,9 +296,13 @@ export default function ModalNuevaVenta({ carrito, total, sucursalId, onClose, o
               </p>
             )}
             {metodoPago === 'terminal' && (
-              <input placeholder="Número de operación *"
-                className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-gray-400"
-                value={numeroOperacion} onChange={e => setNumeroOperacion(e.target.value)} />
+              <div className="space-y-1">
+                <input placeholder="Número de operación *" autoFocus inputMode="numeric"
+                  className={`w-full border rounded-xl px-4 py-2.5 text-sm outline-none focus:border-gray-400 ${numeroOperacion.trim() ? 'border-gray-200' : 'border-amber-300 bg-amber-50/40'}`}
+                  value={numeroOperacion} onChange={e => { setNumeroOperacion(e.target.value); setError('') }}
+                  onKeyDown={e => { if (e.key === 'Enter') handleCobrar() }} />
+                <p className="text-[11px] text-gray-400">Viene impreso en el ticket de la terminal (folio u operación). Sin él no se puede confirmar.</p>
+              </div>
             )}
           </div>
 
@@ -286,10 +311,11 @@ export default function ModalNuevaVenta({ carrito, total, sucursalId, onClose, o
 
         <div className="px-6 py-4 border-t border-gray-100">
           <button onClick={handleCobrar}
-            disabled={procesando || (metodoPago === 'terminal' && !numeroOperacion) || (metodoPago === 'tarjeta' && !tarjeta)}
+            disabled={procesando || (metodoPago === 'terminal' && !numeroOperacion.trim()) || (metodoPago === 'tarjeta' && !tarjeta)}
             className="w-full py-3.5 rounded-xl text-sm font-black text-white disabled:opacity-40 transition" style={{ backgroundColor: '#171B24' }}>
             {procesando ? 'Procesando...'
               : metodoPago === 'tarjeta' ? `Cobrar $${totalFinal.toLocaleString('es-MX')} a su tarjeta`
+              : !numeroOperacion.trim() ? 'Escribe el número de operación'
               : `Confirmar pago $${totalFinal.toLocaleString('es-MX')}`}
           </button>
         </div>

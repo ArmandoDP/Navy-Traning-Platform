@@ -124,26 +124,28 @@ export default function DrawerEditarCliente({ isOpen, cliente, onClose, onSucces
       const correoCambio = email !== (cliente.email || '').trim().toLowerCase()
       const nombreCompleto = [form.nombre, form.primer_apellido, form.segundo_apellido].map(x => x.trim()).filter(Boolean).join(' ')
 
-      const { error: e1 } = await supabase.from('clientes').update({
-        nombre_completo:     nombreCompleto,
-        primer_apellido:     form.primer_apellido.trim(),
-        segundo_apellido:    form.segundo_apellido.trim(),
-        email,
-        telefono:            form.telefono.trim(),
-        fecha_nacimiento:    form.fecha_nacimiento || null,
-        sexo:                form.sexo,
-        sucursal_id:         form.sucursal_id || null,
-        forma_pago:          form.forma_pago,
-        estatus:             form.estatus,
-        nps:                 form.nps ? Number(form.nps) : null,
-        fecha_alta_original: form.fecha_alta_original || null,
-      }).eq('id', cliente.id)
+      const cambiaNotas = !!actual && (actual.notas || '') !== notas
+      const [{ error: e1 }, r2] = await Promise.all([
+        supabase.from('clientes').update({
+          nombre_completo:     nombreCompleto,
+          primer_apellido:     form.primer_apellido.trim(),
+          segundo_apellido:    form.segundo_apellido.trim(),
+          email,
+          telefono:            form.telefono.trim(),
+          fecha_nacimiento:    form.fecha_nacimiento || null,
+          sexo:                form.sexo,
+          sucursal_id:         form.sucursal_id || null,
+          forma_pago:          form.forma_pago,
+          estatus:             form.estatus,
+          nps:                 form.nps ? Number(form.nps) : null,
+          fecha_alta_original: form.fecha_alta_original || null,
+        }).eq('id', cliente.id),
+        cambiaNotas
+          ? supabase.from('membresias').update({ notas: notas || null }).eq('id', actual.id)
+          : Promise.resolve({ error: null }),
+      ])
       if (e1) throw e1
-
-      if (actual && (actual.notas || '') !== notas) {
-        const { error: e2 } = await supabase.from('membresias').update({ notas: notas || null }).eq('id', actual.id)
-        if (e2) throw e2
-      }
+      if ((r2 as any).error) throw (r2 as any).error
 
       // Si cambió el correo y tiene cuenta, el correo de acceso cambia también
       let avisoCorreo = ''
@@ -152,7 +154,7 @@ export default function DrawerEditarCliente({ isOpen, cliente, onClose, onSucces
         catch (e: any) { avisoCorreo = e.message }
       }
 
-      await logActividad({
+      logActividad({
         tipo:        'cliente_editado',
         descripcion: `${staff?.nombre} ${staff?.primer_apellido} editó el perfil de "${nombreCompleto}"`,
         tabla:       'clientes',
@@ -160,7 +162,7 @@ export default function DrawerEditarCliente({ isOpen, cliente, onClose, onSucces
         metadata:    { cliente_id: cliente.id, email, correo_cambio: correoCambio },
         sucursal_id: form.sucursal_id || null,
         staff_id:    staff?.id,
-      })
+      })?.catch?.(() => {})
 
       if (avisoCorreo) {
         setError(`Se guardaron los datos, pero el correo de acceso no se pudo cambiar: ${avisoCorreo}`)
