@@ -65,10 +65,52 @@ export interface Crecimiento {
   paquetes: { paquete_id: string | null; paquete: string; vendidos: number; ingreso: number; vencieron: number | null; renovaron: number | null }[]
 }
 
+export interface Operacion {
+  generado: string
+  periodo: { desde: string; hasta: string; ant_desde: string; ant_hasta: string }
+  kpis: {
+    ocupacion: number | null; ocupacion_ant: number | null; semaforo_ocupacion: Semaforo; var_ocupacion: Variacion
+    no_show: number | null; semaforo_no_show: Semaforo; var_no_show: Variacion
+    clases: number; canceladas: number; llenas: number; vacias: number
+    costo_clase: number | null; costo_asistente: number | null
+    checaron: number | null; clases_coach: number; sin_checar: number; semaforo_checaron: Semaforo
+  }
+  mapa: { dia: number; hora: number; clases: number; ocupacion: number }[]           // dia: 1 = lunes … 7 = domingo
+  rooms: { sucursal: string; room: string; cupo: number; clases: number; ocupacion: number | null; canales: Record<string, number> }[]
+  clases_nombre: { nombre: string; clases: number; promedio: number; ocupacion: number | null; no_show: number | null }[]
+  flojos: { dia: number; hora: string; nombre: string; sucursal: string; veces: number; ocupacion: number }[]
+  coaches: { coach_id: string; nombre: string; nivel: string | null; clases: number; promedio: number; ocupacion: number | null;
+             costo_asistente: number | null; checo: number | null; rating: number | null }[]
+}
+
+export interface Finanzas {
+  generado: string
+  periodo: { desde: string; hasta: string; ant_desde: string; ant_hasta: string; agrupado: 'day' | 'week' | 'month' }
+  kpis: {
+    ingresos: number; var_ingresos: Variacion; membresias: number; galley: number
+    nomina: number; nomina_pct: number | null; semaforo_nomina: Semaforo; nomina_incompleta: boolean
+    comisiones: number; costo_galley: number
+    resultado: number; var_resultado: Variacion; margen: number | null; semaforo_margen: Semaforo
+    ticket: number | null; pagos: number
+    proximos_30: number; proximos_auto: number
+  }
+  serie: { inicio: string; ingresos: number; nomina: number }[]
+  origen: { nombre: string; monto: number }[]
+  metodos: { metodo: string; pagos: number; monto: number; comision: number }[]
+  sucursales: { id: string; nombre: string; color: string | null; ingresos: number; nomina: number; comisiones: number;
+                costo_galley: number; resultado: number; margen: number | null; semaforo: Semaforo; incompleta: boolean }[]
+  galley: { ventas: number; tickets: number; costo: number; margen: number | null; pendientes: number; pendientes_monto: number;
+            top: { producto: string; piezas: number; monto: number }[] }
+  fallidos: { fallaron: number; monto: number; recuperados: number; recuperado_monto: number }
+  proximos: { inicio: string; automatico: number; vencen: number }[]
+}
+
 export type Lista =
   | 'miembros' | 'nuevos' | 'regresaron' | 'bajas' | 'riesgo' | 'vencen'
   | 'clases_vacias' | 'pagos_fallidos' | 'muestras' | 'visitas' | 'ingresos'
   | 'cohorte' | 'renovaciones' | 'paquete'
+  | 'clases' | 'no_show' | 'coach' | 'sin_checar'
+  | 'pagos_metodo' | 'galley_pendientes' | 'proximos_cobros'
 
 export interface PedidoDetalle {
   lista: Lista
@@ -87,6 +129,12 @@ export const pedirDashboard = (periodo: Periodo, sucursalId: string | null, fres
 
 export const pedirCrecimiento = (periodo: Periodo, sucursalId: string | null, fresco = false) =>
   backend<Crecimiento>(`/metricas/crecimiento?${qs({ periodo, sucursal_id: sucursalId, fresco: fresco ? 'true' : null })}`)
+
+export const pedirOperacion = (periodo: Periodo, sucursalId: string | null, fresco = false) =>
+  backend<Operacion>(`/metricas/operacion?${qs({ periodo, sucursal_id: sucursalId, fresco: fresco ? 'true' : null })}`)
+
+export const pedirFinanzas = (periodo: Periodo, sucursalId: string | null, fresco = false) =>
+  backend<Finanzas>(`/metricas/finanzas?${qs({ periodo, sucursal_id: sucursalId, fresco: fresco ? 'true' : null })}`)
 
 export const pedirDetalle = (p: PedidoDetalle, periodo: Periodo, sucursalId: string | null) =>
   backend<{ titulo: string; total: number; filas: any[]; desde: string; hasta: string }>(
@@ -143,6 +191,8 @@ export function mesCorto(s: string) {
 }
 /** "2026-08-01" → "agosto" */
 export const mesLargo = (s: string) => aFecha(s).toLocaleDateString('es-MX', { month: 'long', timeZone: TZ })
+
+export const DIAS_SEMANA = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
 
 export const iniciales = (nombre?: string | null) =>
   (nombre || '?').trim().split(/\s+/).slice(0, 2).map(p => p[0]?.toUpperCase() || '').join('') || '?'

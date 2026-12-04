@@ -11,11 +11,11 @@ import { Periodo, PERIODOS, NINGUNA, rango, hace } from '@/lib/metricas'
 
 const CLAVE_PERIODO = 'navy_dashboard_periodo'   // el mismo periodo en las 4 pantallas
 
-const PESTANAS = [
+const PESTANAS: { href: string; label: string; pronto?: boolean }[] = [
   { href: '/dashboard/ejecutivo', label: 'Dashboard' },
   { href: '/dashboard/ejecutivo/crecimiento', label: 'Crecimiento' },
-  { href: '/dashboard/ejecutivo/operacion', label: 'Operación', pronto: true },
-  { href: '/dashboard/ejecutivo/finanzas', label: 'Finanzas', pronto: true },
+  { href: '/dashboard/ejecutivo/operacion', label: 'Operación' },
+  { href: '/dashboard/ejecutivo/finanzas', label: 'Finanzas' },
 ]
 
 export function Pestanas() {

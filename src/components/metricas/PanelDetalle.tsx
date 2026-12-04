@@ -173,6 +173,90 @@ const CONFIG: Record<Lista, Config> = {
     excel: f => ({ Cliente: f.nombre, Sucursal: f.sucursal, Paquete: f.plan, Fecha: f.fecha, Monto: Number(f.monto || 0), Origen: f.origen, Estatus: f.estatus }),
     pie: filas => <>Total: <b className="text-gray-900">{dineroExacto(filas.reduce((s, f) => s + Number(f.monto || 0), 0))}</b></>,
   },
+  // ── Operación ──
+  clases: {
+    titulo: 'Clases del periodo', descripcion: 'Clases ya dadas (sin Open Gym ni canceladas): cuántos llegaron de los lugares que había.',
+    nombre: f => f.nombre,
+    linea1: f => sep(fechaHora(f.horario), f.sucursal, f.room),
+    linea2: f => sep(f.coach ? `Coach ${f.coach}` : 'Sin coach', f.no_show ? `${f.no_show} no llegaron` : null),
+    derecha: f => <span className="tabular-nums"><b className="text-gray-900">{f.llegaron}</b><span className="text-gray-400">/{f.cupo} · {f.ocupacion ?? 0}%</span></span>,
+    filtros: [
+      { label: 'Llenas', fn: f => Number(f.ocupacion) >= 90 },
+      { label: 'Casi vacías', fn: f => Number(f.ocupacion) < 30 },
+      { label: 'Con no-show', fn: f => Number(f.no_show) > 0 },
+    ],
+    abrir: 'clase',
+    excel: f => ({ Clase: f.nombre, Fecha: fechaHora(f.horario), Sucursal: f.sucursal, Room: f.room, Coach: f.coach,
+                   Llegaron: f.llegaron, Lugares: f.cupo, 'Ocupación %': f.ocupacion, 'No-show': f.no_show }),
+    pie: filas => {
+      const l = filas.reduce((s, f) => s + Number(f.llegaron || 0), 0), c = filas.reduce((s, f) => s + Number(f.cupo || 0), 0)
+      return <>Ocupación: <b className="text-gray-900">{c ? Math.round((l / c) * 100) : 0}%</b></>
+    },
+  },
+  coach: {
+    titulo: 'Clases del coach', descripcion: 'Sus clases del periodo, cuántos llegaron y lo que se le paga por cada una.',
+    nombre: f => f.nombre,
+    linea1: f => sep(fechaHora(f.horario), f.sucursal, f.room),
+    linea2: f => sep(`${f.llegaron} de ${f.cupo} llegaron`, f.pago != null && `pago ${dineroExacto(f.pago)}`),
+    badge: f => f.estado_pago === 'impartida' ? { texto: 'Checó', color: VERDE }
+      : f.estado_pago === 'no_pagar' ? { texto: 'No se paga', color: GRIS }
+      : f.estado_pago ? { texto: 'Sin checar', color: ROJO } : null,
+    filtros: [
+      { label: 'Checó', fn: f => f.estado_pago === 'impartida' },
+      { label: 'Sin checar', fn: f => ['sin_checar', 'pendiente'].includes(f.estado_pago) },
+    ],
+    abrir: 'clase',
+    excel: f => ({ Clase: f.nombre, Fecha: fechaHora(f.horario), Sucursal: f.sucursal, Llegaron: f.llegaron, Lugares: f.cupo,
+                   'Ocupación %': f.ocupacion, Pago: Number(f.pago || 0), Estado: f.estado_pago }),
+    pie: filas => <>Pago: <b className="text-gray-900">{dineroExacto(filas.reduce((s, f) => s + (f.estado_pago === 'no_pagar' ? 0 : Number(f.pago || 0)), 0))}</b></>,
+  },
+  no_show: {
+    titulo: 'No llegaron', descripcion: 'Reservaron y no llegaron a su clase (No Show).',
+    nombre: f => f.nombre || 'Sin nombre',
+    linea1: f => sep(f.clase, f.sucursal), linea2: f => sep(fechaHora(f.horario), f.telefono),
+    badge: f => f.canal && f.canal !== 'App' && f.canal !== 'CRM' ? { texto: f.canal, color: COLOR_CANAL[f.canal] || GRIS } : null,
+    abrir: 'cliente',
+    excel: f => ({ Cliente: f.nombre, Clase: f.clase, Sucursal: f.sucursal, Fecha: fechaHora(f.horario), Canal: f.canal, Teléfono: f.telefono }),
+  },
+  sin_checar: {
+    titulo: 'Clases sin checar', descripcion: 'El coach no checó entrada (o checó tarde): no se pagan hasta que alguien las resuelva en Staff → Checadas.',
+    nombre: f => f.nombre,
+    linea1: f => sep(fechaHora(f.horario), f.sucursal), linea2: f => sep(f.coach ? `Coach ${f.coach}` : 'Sin coach', f.motivo),
+    badge: f => f.estado === 'pendiente' ? { texto: 'Por revisar', color: AMBAR } : { texto: 'No checó', color: ROJO },
+    abrir: 'clase',
+    excel: f => ({ Clase: f.nombre, Fecha: fechaHora(f.horario), Sucursal: f.sucursal, Coach: f.coach, Estado: f.estado, Motivo: f.motivo }),
+  },
+  // ── Finanzas ──
+  pagos_metodo: {
+    titulo: 'Pagos', descripcion: 'Cada pago con esta forma de pago: planes y The Galley.',
+    nombre: f => f.nombre || 'Público general',
+    linea1: f => sep(f.concepto, f.sucursal), linea2: f => sep(fechaHora(f.fecha), Number(f.comision) > 0 && `comisión ${dineroExacto(f.comision)}`),
+    badge: f => f.tipo === 'The Galley' ? { texto: 'The Galley', color: '#F97316' } : null,
+    derecha: f => <b className="tabular-nums text-gray-900">{dineroExacto(f.monto)}</b>,
+    abrir: 'cliente',
+    excel: f => ({ Cliente: f.nombre, Tipo: f.tipo, Concepto: f.concepto, Sucursal: f.sucursal, Monto: Number(f.monto || 0), 'Comisión': Number(f.comision || 0), Fecha: fechaHora(f.fecha) }),
+    pie: filas => <>Total: <b className="text-gray-900">{dineroExacto(filas.reduce((s, f) => s + Number(f.monto || 0), 0))}</b></>,
+  },
+  galley_pendientes: {
+    titulo: 'Cobros a tarjeta sin confirmar', descripcion: 'Ventas de The Galley cobradas a la tarjeta del cliente donde no se supo si el cobro pasó. Revisa en Pagos del cliente o en Stripe antes de volver a cobrar.',
+    nombre: f => f.nombre || 'Sin cliente',
+    linea1: f => sep(f.sucursal, fechaHora(f.fecha)),
+    derecha: f => <b className="tabular-nums text-amber-700">{dineroExacto(f.monto)}</b>,
+    abrir: 'cliente',
+    excel: f => ({ Cliente: f.nombre, Sucursal: f.sucursal, Monto: Number(f.monto || 0), Fecha: fechaHora(f.fecha) }),
+  },
+  proximos_cobros: {
+    titulo: 'Planes que terminan en 30 días', descripcion: 'Lo que debería entrar: con cobro automático se cobra solo; los demás tienen que renovar.',
+    linea1: f => sep(f.sucursal, f.plan),
+    linea2: f => sep(`Termina ${dias(f.dias)} (${fechaCorta(f.vence)})`, !f.automatica && f.telefono),
+    badge: f => f.automatica ? { texto: 'Automático', color: VERDE } : { texto: 'Tiene que renovar', color: AMBAR },
+    derecha: f => <b className="tabular-nums text-gray-900">{dineroExacto(f.monto)}</b>,
+    filtros: [{ label: 'Cobro automático', fn: f => !!f.automatica }, { label: 'Tienen que renovar', fn: f => !f.automatica }],
+    abrir: 'cliente',
+    excel: f => ({ Cliente: f.nombre, Sucursal: f.sucursal, Plan: f.plan, Termina: f.vence, 'Días': f.dias, Monto: Number(f.monto || 0),
+                   'Cobro automático': f.automatica ? 'Sí' : 'No', Teléfono: f.telefono }),
+    pie: filas => <>Total: <b className="text-gray-900">{dineroExacto(filas.reduce((s, f) => s + Number(f.monto || 0), 0))}</b></>,
+  },
 }
 
 interface Props {
@@ -351,4 +435,3 @@ export default function PanelDetalle({ pedido, periodo, sucursalId, sucursalNomb
     </>
   )
 }
-
