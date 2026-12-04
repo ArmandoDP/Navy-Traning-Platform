@@ -111,6 +111,17 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
       catch (e: any) { setErrorDirecta(e.message) }
     },
   })
+  // Check-in dado por error: el lugar vuelve a estar apartado, sin llegada
+  const deshacerCheckInDirecta = (d: any) => setConfirmar({
+    titulo: `¿Quitar el check-in${d.lugar ? ` del lugar ${d.lugar}` : ''}?`,
+    texto: `El lugar (“${d.nombre_externo || 'sin nota'}”) sigue apartado pero ya no aparece como llegó.`,
+    boton: 'Quitar check-in', tono: 'orange',
+    accion: async () => {
+      setErrorDirecta('')
+      const { error } = await supabase.from('reservas').update({ estatus: 'Confirmada' }).eq('id', d.id).eq('estatus', 'Asistió')
+      if (error) setErrorDirecta(error.message); else onFitpassCambio?.()
+    },
+  })
   const desasignar = (r: any) => setConfirmar({
     titulo: `¿Quitar a ${r.clientes?.nombre_completo || 'esta persona'} de su lugar?`,
     texto: 'El lugar vuelve a quedar apartado para Fitpass y se borra su llegada de esta clase.',
@@ -320,9 +331,25 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
                 <p className="break-words text-sm font-black text-teal-800">{d.nombre_externo || 'Sin nota'}</p>
                 <p className="text-[11px] text-gray-500">Reserva directa{d.lugar ? ` · lugar ${d.lugar}` : ''}</p>
               </div>
-              {puedeAjustarFitpass && clase.estado === 'Activa' && (
-                <button onClick={() => quitarDirecta(d)} title="Liberar este lugar: vuelve a estar disponible para todos"
-                  className="rounded-xl p-1.5 text-gray-300 hover:bg-rose-50 hover:text-rose-600"><X size={15} /></button>
+              {d.estatus === 'Asistió' ? (
+                <span className="flex shrink-0 items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-[11px] font-black text-emerald-700">
+                  <Check size={11} /> Llegó
+                </span>
+              ) : null}
+              {d.estatus === 'Asistió' ? (
+                <button onClick={() => deshacerCheckInDirecta(d)} title="Se marcó por error: quitar el check-in"
+                  className="rounded-xl p-1.5 text-gray-300 hover:bg-orange-50 hover:text-orange-600"><Undo2 size={14} /></button>
+              ) : (
+                <>
+                  <button onClick={() => onCheckIn(d)} disabled={checkingIn === d.id}
+                    className="flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-black text-white transition hover:brightness-125 disabled:opacity-50" style={{ background: NEGRO }}>
+                    {checkingIn === d.id ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />} Check-in
+                  </button>
+                  {puedeAjustarFitpass && clase.estado === 'Activa' && (
+                    <button onClick={() => quitarDirecta(d)} title="Liberar este lugar: vuelve a estar disponible para todos"
+                      className="rounded-xl p-1.5 text-gray-300 hover:bg-rose-50 hover:text-rose-600"><X size={15} /></button>
+                  )}
+                </>
               )}
             </div>
           ))}
