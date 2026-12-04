@@ -2,7 +2,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useSucursal } from '@/context/SucursalContext'
-import { Plus, ChevronLeft, ChevronRight, Filter, RefreshCw, Copy, Trash2 } from 'lucide-react'
+import { useAuth } from '@/context/AuthContext'
+import { contarPendientes } from '@/lib/publicarClases'
+import { Plus, ChevronLeft, ChevronRight, Filter, RefreshCw, Copy, Trash2, Rocket } from 'lucide-react'
 import ModalCrearClase    from '@/components/DrawerCrearClase'
 import ClasesListaView    from '@/components/clases/ClasesListaView'
 import ClasesDiaView      from '@/components/clases/ClasesDiaView'
@@ -11,6 +13,7 @@ import ClasesMesView      from '@/components/clases/ClasesMesView'
 import DrawerDetalleClase from '@/components/clases/DrawerDetalleClase'
 import DrawerCopiarSemana from '@/components/clases/DrawerCopiarSemana'
 import DrawerClasesEliminadas from '@/components/clases/DrawerClasesEliminadas'
+import DrawerPublicarPendientes from '@/components/clases/DrawerPublicarPendientes'
 
 type Vista = 'dia' | 'semana' | 'mes' | 'lista'
 
@@ -40,6 +43,8 @@ function navegar(vista: Vista, fecha: Date, dir: number): Date {
 
 export default function ClasesPage() {
   const { sucursalId, sucursalActiva } = useSucursal()
+  const { staff } = useAuth()
+  const puedePublicar = ['direccion', 'gerente'].includes(staff?.rol || '')      // publicar en lote: dirección y gerentes
 
   const [clases,     setClases]     = useState<any[]>([])
   const [loading,    setLoading]    = useState(true)
@@ -49,6 +54,8 @@ export default function ClasesPage() {
   const [claseActivaId, setClaseActivaId] = useState<string | null>(null)
   const [drawerCopiar, setDrawerCopiar] = useState(false)
   const [verEliminadas, setVerEliminadas] = useState(false)
+  const [verPorPublicar, setVerPorPublicar] = useState(false)
+  const [porPublicar,    setPorPublicar]    = useState(0)       // clases próximas sin publicar en Wellhub o TotalPass
 
   // `silencioso`: recarga sin tapar la pantalla con "Cargando…" (antes cada acción dentro de una clase cerraba el panel
   // y descargaba TODAS las clases con TODAS sus reservas otra vez).
@@ -73,6 +80,9 @@ export default function ClasesPage() {
     setLoading(false)
   }
   const recargar = () => fetchClases(true)
+
+  const contarPorPublicar = () => { contarPendientes(sucursalId || null).then(setPorPublicar).catch(() => setPorPublicar(0)) }
+  useEffect(() => { contarPorPublicar() }, [sucursalId])   // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setClases([]); fetchClases() }, [sucursalId])   // otra sucursal: sí se muestra "Cargando…"
   const primeraVez = useRef(true)
@@ -137,6 +147,15 @@ export default function ClasesPage() {
           <button className="p-2 border border-gray-200 rounded-xl hover:bg-gray-50 transition text-gray-500">
             <Filter size={16}/>
           </button>
+
+          {/* Clases que faltan por publicar en Wellhub / TotalPass, para publicarlas juntas */}
+          {puedePublicar && (
+            <button onClick={() => setVerPorPublicar(true)} title="Clases que todavía no están en Wellhub o TotalPass"
+              className="flex items-center gap-2 border border-gray-200 bg-white text-gray-700 font-bold text-sm px-4 py-2.5 rounded-xl hover:bg-gray-50 transition">
+              <Rocket size={15}/> Por publicar
+              {porPublicar > 0 && <span className="rounded-full bg-gray-900 px-2 py-0.5 text-[11px] font-black text-white">{porPublicar}</span>}
+            </button>
+          )}
 
           {/* Clases eliminadas: quién, cuándo y su historial */}
           <button onClick={() => setVerEliminadas(true)} title="Clases eliminadas"
@@ -245,6 +264,14 @@ export default function ClasesPage() {
       />
 
       {verEliminadas && <DrawerClasesEliminadas onClose={() => setVerEliminadas(false)} />}
+
+      {verPorPublicar && (
+        <DrawerPublicarPendientes
+          sucursalId={sucursalId || null}
+          onClose={() => { setVerPorPublicar(false); recargar(); contarPorPublicar() }}
+          onCambio={() => { recargar(); contarPorPublicar() }}
+        />
+      )}
 
       {sucursalId && (
         <DrawerCopiarSemana
