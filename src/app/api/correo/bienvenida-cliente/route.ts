@@ -1,8 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { createClient } from '@supabase/supabase-js'
+
+// Cliente de servidor (el del navegador no puede leer clientes sin sesión)
+const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+
+// "Lomas Studio" / "Condesa Gym" -> "Lomas" / "Condesa"
+function nombreCorto(n: string) { return n.replace(/\s+(studio|gym)\s*$/i, '').trim() }
 
 export async function POST(req: NextRequest) {
-  const { email, nombre } = await req.json()
+  const { email, nombre, sucursal_id } = await req.json()
   const nombre1 = nombre?.split(' ')[0] || ''
+
+  // La sucursal del cliente: la que mandan, o la que tiene registrada con ese correo
+  let sucursal = ''
+  try {
+    let q = supabase.from('clientes').select('sucursales(nombre)').limit(1)
+    q = sucursal_id ? q.eq('sucursal_id', sucursal_id) : q.ilike('email', String(email || '').trim().replace(/[%_]/g, m => '\\' + m))
+    const { data } = await q
+    const suc: any = data?.[0]?.sucursales
+    sucursal = nombreCorto(String((Array.isArray(suc) ? suc[0] : suc)?.nombre || ''))
+  } catch {}
+  const marca = sucursal ? `NAVY ${sucursal}` : 'NAVY'
 
   const html = `<!DOCTYPE html>
 <html lang="es" xmlns="http://www.w3.org/1999/xhtml">
@@ -11,7 +29,7 @@ export async function POST(req: NextRequest) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="x-apple-disable-message-reformatting">
-<title>Activa tu acceso — NAVY Condesa</title>
+<title>Activa tu acceso — ${marca}</title>
 <style>
   @media only screen and (max-width: 620px) {
     .container { width: 100% !important; }
@@ -36,7 +54,7 @@ export async function POST(req: NextRequest) {
   </td></tr>
 
   <tr><td class="px" style="padding:44px 48px 0 48px;">
-    <div style="font-family:Arial, Helvetica, sans-serif; font-size:30px; line-height:1.15; font-weight:bold; letter-spacing:1px; color:#0a0a0a; text-transform:uppercase;">Tu acceso a NAVY Condesa ya est&aacute; listo.</div>
+    <div style="font-family:Arial, Helvetica, sans-serif; font-size:30px; line-height:1.15; font-weight:bold; letter-spacing:1px; color:#0a0a0a; text-transform:uppercase;">Tu acceso a ${marca} ya est&aacute; listo.</div>
   </td></tr>
 
   <tr><td class="px" style="padding:28px 48px 0 48px;">
@@ -161,7 +179,7 @@ export async function POST(req: NextRequest) {
 
   <tr><td style="background-color:#0a0a0a; padding:28px 48px;">
     <div style="font-family:Arial, Helvetica, sans-serif; font-size:12px; line-height:1.7; color:#9a9a9a;">
-      NAVY Training Center &middot; Av. Nuevo Le&oacute;n 107, Condesa, CDMX<br>
+      NAVY Training Center &middot; navytrainingcenter.com<br>
       <a href="mailto:contacto@navytrainingcenter.com?subject=Darse%20de%20baja" style="color:#ffffff; text-decoration:underline;">Darse de baja</a>
     </div>
   </td></tr>
@@ -178,7 +196,7 @@ export async function POST(req: NextRequest) {
     body: JSON.stringify({
       from:    'Navy Training Center <noreply@navytrainingcenter.com>',
       to:      email,
-      subject: `${nombre1}, tu acceso a NAVY está listo`,
+      subject: `${nombre1}, tu acceso a ${marca} está listo`,
       html,
     }),
   })

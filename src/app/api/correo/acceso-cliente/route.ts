@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
         <p style="color:#6b7280;font-size:13px">Al iniciar sesión deberás cambiar tu contraseña. Descarga la app en App Store o Google Play.</p>
       </div>
       <div style="background:#f9fafb;border-radius:0 0 20px 20px;padding:16px 32px;text-align:center;border:1px solid #e5e7eb;border-top:none">
-        <p style="color:#9ca3af;font-size:11px;margin:0">© 2026 Navy Training Center · Condesa</p>
+        <p style="color:#9ca3af;font-size:11px;margin:0">© 2026 Navy Training Center</p>
       </div>
     </div>`
 
