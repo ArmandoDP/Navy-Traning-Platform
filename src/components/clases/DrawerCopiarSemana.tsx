@@ -175,7 +175,7 @@ export default function ModalCopiarSemana({ isOpen, onClose, onSuccess, fechaAct
           nuevaFecha.setDate(nuevaFecha.getDate() + diaIdx)
           nuevaFecha.setHours(horarioOrigen.getHours(), horarioOrigen.getMinutes(), 0, 0)
 
-          const { data: claseCopiada } = await supabase.from('clases').insert({
+          await supabase.from('clases').insert({
             nombre_clase:      clase.nombre_clase,
             coach_id:          clase.coach_id,
             sucursal_id:       clase.sucursal_id,
@@ -189,29 +189,12 @@ export default function ModalCopiarSemana({ isOpen, onClose, onSuccess, fechaAct
             tipo_clase:        clase.tipo_clase,
             salon:             clase.salon,
             categoria_id:      clase.categoria_id,
-            publicar_wellhub:  clase.publicar_wellhub,
+            // Las copias NO se publican en Wellhub ni TotalPass: quedan en "Por publicar" hasta que se decida
+            publicar_wellhub:    false,
+            publicar_totalpass:  false,
             semana_copiada_de: clase.id,
             room_id:           clase.room_id,
-          }).select().single()
-
-          // Publicar en Wellhub si aplica
-          if (clase.publicar_wellhub && claseCopiada) {
-            try {
-              await fetch('/api/wellhub/publicar-clase', {
-                method:  'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  claseId:         claseCopiada.id,
-                  nombre:          clase.nombre_clase,
-                  descripcion:     clase.descripcion,
-                  horario:         nuevaFecha.toISOString(),
-                  duracionMinutos: clase.duracion_minutos,
-                  capacidadMax:    clase.capacidad_max,
-                  room_id:         clase.room_id,
-                }),
-              })
-            } catch { /* silencioso */ }
-          }
+          })
         }
       }
     }
@@ -239,7 +222,7 @@ export default function ModalCopiarSemana({ isOpen, onClose, onSuccess, fechaAct
         const nuevaFecha    = new Date(diaDestino)
         nuevaFecha.setHours(horarioOrigen.getHours(), horarioOrigen.getMinutes(), 0, 0)
 
-        const { data: claseCopiada } = await supabase.from('clases').insert({
+        await supabase.from('clases').insert({
           nombre_clase:      clase.nombre_clase,
           coach_id:          clase.coach_id,
           sucursal_id:       clase.sucursal_id,
@@ -253,28 +236,12 @@ export default function ModalCopiarSemana({ isOpen, onClose, onSuccess, fechaAct
           tipo_clase:        clase.tipo_clase,
           salon:             clase.salon,
           categoria_id:      clase.categoria_id,
-          publicar_wellhub:  clase.publicar_wellhub,
+          // Las copias NO se publican en Wellhub ni TotalPass: quedan en "Por publicar" hasta que se decida
+          publicar_wellhub:    false,
+          publicar_totalpass:  false,
           semana_copiada_de: clase.id,
           room_id:           clase.room_id,
-        }).select().single()
-
-        if (clase.publicar_wellhub && claseCopiada) {
-          try {
-            await fetch('/api/wellhub/publicar-clase', {
-              method:  'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                claseId:         claseCopiada.id,
-                nombre:          clase.nombre_clase,
-                descripcion:     clase.descripcion,
-                horario:         nuevaFecha.toISOString(),
-                duracionMinutos: clase.duracion_minutos,
-                capacidadMax:    clase.capacidad_max,
-                room_id:         clase.room_id,
-              }),
-            })
-          } catch { /* silencioso */ }
-        }
+        })
       }
     }
 
