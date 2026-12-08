@@ -181,9 +181,9 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
   const previasDe = (cid?: string) => Math.max(historial[cid || '']?.total ?? 0, cid && historialClientes[cid] ? historialClientes[cid] - 1 : 0)
 
   const activos    = unicas.filter(r => r.estatus !== 'Cancelada')
-  const cancelados = unicas.filter(r => r.estatus === 'Cancelada')
+  const cancelados = unicas.filter(r => r.estatus === 'Cancelada' && !r.clase_consumida)   // cancelación tardía (menos de 12 h) va en No show
   const presentes  = activos.filter(estaPresente)
-  const noShows    = activos.filter(r => !estaPresente(r) && r.estatus === 'No Show')
+  const noShows    = [...activos.filter(r => !estaPresente(r) && r.estatus === 'No Show'), ...unicas.filter(r => r.estatus === 'Cancelada' && r.clase_consumida === true)]
   const pendientes = activos.filter(r => !estaPresente(r) && r.estatus !== 'No Show')
   const primeraVez = activos.filter(r => (r.clientes?.id || r.cliente_id) && previasDe(r.clientes?.id || r.cliente_id) === 0).length
 
@@ -382,7 +382,7 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
                 : Boolean(checkingIn && [r.id, cid].filter(Boolean).map(String).includes(String(checkingIn)))
               const plataforma = /wellhub|totalpass/i.test(r.origen || '')
               return (
-                <motion.div key={r.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: cancelada ? 0.45 : 1, y: 0 }} exit={{ opacity: 0 }}
+                <motion.div key={r.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: cancelada && !r.clase_consumida ? 0.45 : 1, y: 0 }} exit={{ opacity: 0 }}
                   className="flex items-center gap-3 border-t border-gray-100 py-3 first:border-t-0">
                   <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-[13px] text-xs font-black text-white" style={{ background: NEGRO }}>
                     {iniciales(nombre)}
@@ -408,7 +408,7 @@ export default function TabAsistencia({ reservas, asistencias, historialClientes
                       <span className="mt-0.5 text-base font-black leading-none">{lugar}</span>
                     </span>
                   ) : null}
-                  {cancelada ? <span className="text-[11px] italic text-gray-400">Cancelada</span>
+                  {cancelada ? (r.clase_consumida ? <span className="rounded-lg bg-rose-100 px-2 py-1 text-[11px] font-black text-rose-700">No show · canceló tarde</span> : <span className="text-[11px] italic text-gray-400">Cancelada</span>)
                   : presente ? (
                     <div className="flex shrink-0 items-center gap-1">
                       <span className="flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-[11px] font-black text-emerald-700">

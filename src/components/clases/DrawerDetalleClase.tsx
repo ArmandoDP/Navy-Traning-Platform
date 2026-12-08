@@ -380,6 +380,7 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
   const activas   = reservas.filter(r => r.estatus !== 'Cancelada' && !r.lista_espera)
   const llegaron  = activas.filter(presente).length
   const noShows   = activas.filter(r => r.estatus === 'No Show' && !presente(r)).length
+                  + reservas.filter(r => r.estatus === 'Cancelada' && r.clase_consumida === true && !r.lista_espera).length   // cancelación tardía
   const cupo      = clase?.capacidad_max || 0
   const enWellhub   = !!clase?.wellhub_slot_id
   const enTotalpass = !!clase?.totalpass_occurrence_uuid
