@@ -61,7 +61,7 @@ export default function ModalPausarMembresia({ isOpen, membresia, clienteId, onC
           estatus: 'Pausada',
           fecha_inicio_pausa: new Date().toISOString(),
           dias_pausa_programados: dias,
-          fecha_fin_original: membresia.fecha_fin_original || fechaFinBaseStr,
+          fecha_fin_original: membresia.fecha_fin_original || fechaFinBaseStr, ...(membresia.stripe_subscription_id ? { stripe_sincronizada: false } : {}),   // el backend mueve el siguiente cobro de Stripe a la nueva fecha
           fecha_fin: nuevaFechaFinStr,
         })
         .eq('id', membresia.id)

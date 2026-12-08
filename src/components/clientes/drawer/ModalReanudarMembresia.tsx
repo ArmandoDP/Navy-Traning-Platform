@@ -82,7 +82,7 @@ export default function ModalReanudarMembresia({ isOpen, membresia, clienteId, o
         .update({
           estatus: 'Activa',
           fecha_inicio_pausa: null,
-          dias_pausa_programados: 0,
+          dias_pausa_programados: 0, ...(membresia.stripe_subscription_id ? { stripe_sincronizada: false } : {}),   // el backend mueve el siguiente cobro de Stripe a la nueva fecha
           fecha_fin: fechaFinFinalStr,
         })
         .eq('id', membresia.id)

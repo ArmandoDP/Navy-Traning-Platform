@@ -159,10 +159,16 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
         (new Date(`${actual.fecha_fin}T23:59:59`).getTime() - new Date(`${actual.fecha_inicio}T00:00:00`).getTime()) * 100)))
     : 0
 
+  // Ya usó todas sus clases pero todavía tiene una reservada por venir: el plan se cierra solo cuando pase esa clase
+  const ultimaReservada = !!actual && !actual.activacion_pendiente && actual.estatus !== 'Pausada' && total != null && usadas >= total
+    && reservas.some(r => r.membresia_id === actual.id && !['Cancelada', 'Cancelado'].includes(r.estatus)
+                          && r.clases?.horario && new Date(r.clases.horario).getTime() > Date.now())
+
   const estado = !actual
     ? (ultimaVencida ? { t: 'Vencido', c: 'bg-red-500/15 text-red-300', i: XCircle } : { t: 'Sin plan', c: 'bg-white/10 text-gray-300', i: XCircle })
     : actual.estatus === 'Pausada' ? { t: 'Pausada', c: 'bg-amber-400/15 text-amber-300', i: Hourglass }
     : actual.activacion_pendiente ? { t: 'En espera de su primera reserva', c: 'bg-amber-400/15 text-amber-300', i: Hourglass }
+    : ultimaReservada ? { t: 'Última clase reservada', c: 'bg-amber-400/15 text-amber-300', i: Hourglass }
     : (restan ?? 99) <= 7 ? { t: `Vence en ${restan} ${restan === 1 ? 'día' : 'días'}`, c: 'bg-orange-400/15 text-orange-300', i: AlertTriangle }
     : { t: 'Vigente', c: 'bg-emerald-400/15 text-emerald-300', i: CheckCircle2 }
   const EstadoIcon = estado.i
