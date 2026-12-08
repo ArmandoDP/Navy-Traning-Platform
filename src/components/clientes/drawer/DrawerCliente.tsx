@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { X, Mail, Phone, Snowflake, CreditCard } from 'lucide-react'
+import { X, Mail, Phone, Snowflake, CreditCard, RefreshCw, AlertTriangle } from 'lucide-react'
 import DrawerClienteHeader from './DrawerClienteHeader'
 import TabResumen          from './tabs/TabResumen'
 import TabMembresia        from './tabs/TabMembresia'
@@ -14,6 +14,16 @@ import ToastExito          from '@/components/ToastExito'
 import TabAccesoCliente from './tabs/TabAccesoCliente'
 
 type Tab = 'resumen' | 'membresia' | 'reservas' | 'pagos' | 'notas' | 'comunicaciones' | 'actividad' |  'acceso'
+
+// Si la carga del cliente tarda más que esto, se avisa en vez de dejar "Cargando..." para siempre
+const ESPERA_MS = 20000
+function conTiempo<T>(p: Promise<T>): Promise<T> {
+  let t: ReturnType<typeof setTimeout>
+  const limite = new Promise<never>((_, rechazar) => {
+    t = setTimeout(() => rechazar(new Error('La carga tardó demasiado.')), ESPERA_MS)
+  })
+  return Promise.race([p, limite]).finally(() => clearTimeout(t))
+}
 
 interface Props {
   clienteId: string | null
@@ -31,7 +41,8 @@ export default function DrawerCliente({ clienteId, isOpen, onClose, onEditar }: 
   const [comunicaciones,setComunicaciones]= useState<any[]>([])
   const [asistencias,   setAsistencias]   = useState<any[]>([])
   const [loading,       setLoading]       = useState(true)
-  const [toast,         setToast]         = useState<string | null>(null)
+  const [errorCarga,    setErrorCarga]    = useState<string | null>(null)
+  const [toast,        setToast]         = useState<string | null>(null)
 
   const pedido = useRef(0)
 
@@ -39,9 +50,11 @@ export default function DrawerCliente({ clienteId, isOpen, onClose, onEditar }: 
   const fetchData = async (silencioso?: unknown) => {
     if (!clienteId) return
     const id = ++pedido.current
-    if (silencioso !== true) setLoading(true)
+    if (silencioso !== true) { setLoading(true); setErrorCarga(null) }
 
-    const [{ data: cli }, { data: res }, { data: pgs }, { data: nts }, { data: coms }, { data: asis }] = await Promise.all([
+    let resp: any[]
+    try {
+    resp = await conTiempo(Promise.all([
       supabase.from('clientes').select('*, sucursales(nombre, color), paquetes(nombre, numero_clases, precio)')
         .eq('id', clienteId).single(),
       supabase.from('reservas').select('*, clases(nombre_clase, horario, tipo_clase, staff(nombre, primer_apellido), sucursales(nombre))')
@@ -55,9 +68,23 @@ export default function DrawerCliente({ clienteId, isOpen, onClose, onEditar }: 
       // Check-ins registrados (por QR o desde la clase): el perfil los usa para saber si asistió
       // (la tabla asistencias no tiene reserva_id: solo clase_id y fecha_checkin)
       supabase.from('asistencias').select('clase_id, fecha_checkin').eq('cliente_id', clienteId),
-    ])
+    ]))
+    } catch (e: any) {
+      console.error('Error al cargar el cliente:', e)
+      if (id !== pedido.current) return
+      if (silencioso !== true) { setErrorCarga(e?.message || 'No se pudo cargar el cliente.'); setLoading(false) }
+      return
+    }
+    const [{ data: cli, error: errCli }, { data: res }, { data: pgs }, { data: nts }, { data: coms }, { data: asis }] = resp
     if (id !== pedido.current) return            // ya se abrió otro cliente
 
+    // PGRST116 = no hay ese cliente (se muestra "Cliente no encontrado"); cualquier otro error sí se avisa
+    if (!cli && errCli && errCli.code !== 'PGRST116' && silencioso !== true) {
+      console.error('Error al cargar el cliente:', errCli)
+      setErrorCarga(errCli.message || 'No se pudo cargar el cliente.')
+      setLoading(false)
+      return
+    }
     if (cli)  setCliente(cli)
     setReservas(res  || [])
     setPagos(pgs     || [])
@@ -118,7 +145,23 @@ export default function DrawerCliente({ clienteId, isOpen, onClose, onEditar }: 
         isOpen ? 'translate-x-0' : 'translate-x-full'
       }`}>
 
-        {loading ? (
+        {errorCarga ? (
+          <div className="flex-1 flex flex-col items-center justify-center gap-3 px-8 text-center">
+            <AlertTriangle size={28} className="text-amber-500"/>
+            <p className="text-sm font-semibold text-gray-700">No se pudo cargar este cliente</p>
+            <p className="text-xs text-gray-400 max-w-sm break-words">{errorCarga}</p>
+            <div className="flex gap-2 mt-1">
+              <button onClick={() => fetchData()}
+                className="flex items-center gap-2 rounded-xl bg-[#171B24] px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition">
+                <RefreshCw size={14}/> Reintentar
+              </button>
+              <button onClick={onClose}
+                className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50 transition">
+                Cerrar
+              </button>
+            </div>
+          </div>
+        ) : loading ? (
           <div className="flex-1 flex items-center justify-center text-gray-400 text-sm">
             Cargando...
           </div>
