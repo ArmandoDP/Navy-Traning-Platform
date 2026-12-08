@@ -1,9 +1,11 @@
 'use client'
-import { useState, useEffect, useMemo, useDeferredValue } from 'react'
+// La tabla ya no filtra ni ordena: la base regresa solo los 15 de la página (función clientes_pagina).
+// Aquí solo se dibuja y se avisa a la página qué cambió (pestaña, filtros, orden, página).
+import { useState } from 'react'
 import { ChevronRight, ChevronLeft, ChevronRight as ChevronR, Wifi, Smartphone, Users, TrendingUp, Clock, Calendar, Star } from 'lucide-react'
 import { BadgeSucursal, AsistenciaBar } from './ClientesBadges'
 import ClientesFilters from './ClientesFilters'
-import { BadgeEstado, estadoDe, ESTADOS } from './EstadoCliente'
+import { BadgeEstado } from './EstadoCliente'
 import ClientesBulkActions from './ClientesBulkActions'
 
 interface Cliente {
@@ -25,20 +27,33 @@ interface Cliente {
   tarjeta_guardada?: boolean; tarjeta_marca?: string; tarjeta_ultimos4?: string
 }
 
+export type Tab = 'todo' | 'vence7' | 'riesgo'
+export const POR_PAGINA = 15
+export const FILTROS_VACIOS = { nombre: '', sucursal: '', plan: '', fechaInicio: '', fechaFin: '', estado: '', canal: '' }
+export type Filtros = typeof FILTROS_VACIOS
+export type Orden = { col: string; dir: 'asc' | 'desc' }
+
 interface Props {
-  clientes: Cliente[]
-  onRefresh: () => void
+  clientes: Cliente[]          // solo los de la página actual
+  total: number                // cuántos hay con los filtros
+  pctTarjeta: number
+  cargando: boolean
+  tab: Tab
+  onTab: (t: Tab) => void
+  filtros: Filtros
+  onFiltro: (k: string, v: string) => void
+  onLimpiar: () => void
+  orden: Orden
+  onOrden: (col: string) => void
+  pagina: number
+  onPagina: (n: number) => void
   onRenovar: (ids: string[]) => void
   onMarcarPerdido: (ids: string[]) => void
   onEliminarDefinitivo: (ids: string[]) => void
   onCambiarPaquete: (ids: string[]) => void
   onEditarCliente: (cliente: Cliente) => void
   onVerCliente: (cliente: Cliente) => void
-  onFiltradosChange?: (filtrados: Cliente[]) => void
 }
-
-type Tab = 'todo' | 'vence7' | 'riesgo'
-const POR_PAGINA = 15
 
 const getFechaVencimientoReal = (c: any): Date | null => {
   let fRaw = c.fecha_venc_plan
@@ -74,44 +89,28 @@ function BadgeCanal({ canal }: { canal: string }) {
   )
 }
 
-function getSortVal(c: Cliente, col: string) {
-  if (col === 'nombre') return c.nombre_completo || ''
-  if (col === 'sucursal') return c.sucursales?.nombre || ''
-  if (col === 'plan') return c.plan || ''
-  if (col === 'fecha') return c.created_at || ''
-  if (col === 'estado') return ESTADOS.findIndex(e => e.key === estadoDe(c))
-  if (col === 'asistencia') return c.asistencia_pct || 0
-  if (col === 'clases_mes') return c.clases_mes || 0
-  if (col === 'ultima_visita') return c.ultima_visita || ''
-  if (col === 'canal') return getCanal(c)
-  if (col === 'tarjeta') return c.tarjeta_guardada ? 1 : 0
-  return ''
-}
-
-export default function ClientesTabla({ 
-  clientes, 
-  onRefresh, 
-  onRenovar, 
-  onMarcarPerdido, 
-  onEliminarDefinitivo, 
-  onCambiarPaquete, 
-  onEditarCliente, 
+export default function ClientesTabla({
+  clientes,
+  total,
+  pctTarjeta,
+  cargando,
+  tab,
+  onTab,
+  filtros,
+  onFiltro,
+  onLimpiar,
+  orden,
+  onOrden,
+  pagina,
+  onPagina,
+  onRenovar,
+  onMarcarPerdido,
+  onEliminarDefinitivo,
+  onCambiarPaquete,
+  onEditarCliente,
   onVerCliente,
-  onFiltradosChange
 }: Props) {
-  const [tab, setTab] = useState<Tab>('todo')
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set())
-  const [pagina, setPagina] = useState(1)
-  const [orden, setOrden] = useState<{ col: string; dir: 'asc'|'desc' }>({ col: '', dir: 'asc' })
-  const [filtros, setFiltros] = useState({ 
-    nombre: '', 
-    sucursal: '', 
-    plan: '', 
-    fechaInicio: '', 
-    fechaFin: '', 
-    estado: '', 
-    canal: '' 
-  })
 
   const hoy = new Date()
   // Días de calendario entre una fecha y hoy, en hora de CDMX (negativo = en el futuro)
@@ -119,78 +118,24 @@ export default function ClientesTabla({
   const diasDesde = (f: string) => Math.round((Date.parse(diaCDMX(hoy)) - Date.parse(diaCDMX(f))) / 86400000)
   hoy.setHours(0, 0, 0, 0)
 
-  // Lo que se teclea en el buscador se aplica "con calma": la caja de texto nunca se traba,
-  // y el filtrado/orden solo se recalcula cuando cambian los clientes, la pestaña o los filtros.
-  const filtrosDif = useDeferredValue(filtros)
+  const totalPags = Math.max(Math.ceil(total / POR_PAGINA), 1)
+  const paginados = clientes
+  const setPagina = (f: (p: number) => number) => onPagina(f(pagina))
 
-  const porTab = useMemo(() => clientes.filter(c => {
-    if (tab === 'todo') return true
-    if (tab === 'vence7') {
-      const fechaVenc = getFechaVencimientoReal(c)
-      if (!fechaVenc) return false
-      const dias = Math.round((fechaVenc.getTime() - hoy.getTime()) / (1000 * 3600 * 24))
-      return dias >= 0 && dias <= 7
-    }
-    if (tab === 'riesgo') return (c.asistencia_pct || 0) < 50
-    return true
-  }), [clientes, tab]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const filtrados = useMemo(() => { const filtros = filtrosDif; return porTab.filter(c => {
-    // 🧹 Limpiamos espacios múltiples y recortamos extremos tanto en la consulta como en el registro del cliente
-    const q = (filtros.nombre || '').toLowerCase().trim().replace(/\s+/g, ' ')
-    const nombreCompleto = `${c.nombre_completo || ''} ${(c as any).nombre || ''} ${(c as any).primer_apellido || ''} ${(c as any).segundo_apellido || ''}`.toLowerCase().replace(/\s+/g, ' ')
-    const email = (c.email || '').toLowerCase().trim()
-    const telefono = ((c as any).telefono || '').toLowerCase().trim()
-    const sucursal = (c.sucursales?.nombre || '').toLowerCase().trim()
-    const plan = (c.plan || '').toLowerCase().trim()
-    const fechaAlta = (c.fecha_alta_original || c.created_at || '').slice(0, 10)
-
-    const haceMatchBusqueda = !q || nombreCompleto.includes(q) || email.includes(q) || telefono.includes(q) || sucursal.includes(q)
-    const evalSucursal = q ? true : (!filtros.sucursal || sucursal.includes(filtros.sucursal.toLowerCase().trim()))
-
-    let coincideRangoFecha = true
-    if (filtros.fechaInicio && fechaAlta < filtros.fechaInicio) coincideRangoFecha = false
-    if (filtros.fechaFin && fechaAlta > filtros.fechaFin) coincideRangoFecha = false
-
-    return (
-      haceMatchBusqueda && evalSucursal && coincideRangoFecha &&
-      (!filtros.plan || plan.includes(filtros.plan.toLowerCase().trim())) &&
-      (!filtros.canal || getCanal(c) === filtros.canal) &&
-      (!filtros.estado || estadoDe(c) === filtros.estado)
-    )
-  }) }, [porTab, filtrosDif])
-
-  useEffect(() => {
-    if (onFiltradosChange) onFiltradosChange(filtrados)
-  }, [filtrados]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const ordenados = useMemo(() => !orden.col ? filtrados : [...filtrados].sort((a, b) => {
-    const va = getSortVal(a, orden.col)
-    const vb = getSortVal(b, orden.col)
-    if (typeof va === 'number') return orden.dir === 'asc' ? va - (vb as number) : (vb as number) - va
-    return orden.dir === 'asc' ? String(va).localeCompare(String(vb)) : String(vb).localeCompare(String(va))
-  }), [filtrados, orden])
-
-  // % con tarjeta guardada (antes se recorría la lista completa en cada dibujo)
-  const pctTarjeta = useMemo(() => filtrados.length ? Math.round(filtrados.filter(c => c.tarjeta_guardada).length * 100 / filtrados.length) : 0, [filtrados])
-
-  const totalPags = Math.max(Math.ceil(ordenados.length / POR_PAGINA), 1)
-  const paginados = ordenados.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA)
-
+  // Casilla de arriba: marca/desmarca los de esta página (lo marcado en otras páginas se conserva)
+  const todosPagina = paginados.length > 0 && paginados.every(c => seleccion.has(c.id))
   const toggleAll = () => {
-    if (seleccion.size === paginados.length) setSeleccion(new Set())
-    else setSeleccion(new Set(paginados.map(c => c.id)))
+    const s = new Set(seleccion)
+    paginados.forEach(c => todosPagina ? s.delete(c.id) : s.add(c.id))
+    setSeleccion(s)
   }
   const toggleOne = (id: string) => {
     const s = new Set(seleccion); s.has(id) ? s.delete(id) : s.add(id); setSeleccion(s)
   }
 
-  const setFiltro = (k: string, v: string) => { setFiltros(p => ({ ...p, [k]: v })); setPagina(1) }
-  const limpiar = () => { 
-    setFiltros({ nombre: '', sucursal: '', plan: '', fechaInicio: '', fechaFin: '', estado: '', canal: '' })
-    setPagina(1) 
-  }
-  const toggleOrden = (col: string) => setOrden(o => ({ col, dir: o.col === col && o.dir === 'asc' ? 'desc' : 'asc' }))
+  const setFiltro = onFiltro
+  const limpiar = onLimpiar
+  const toggleOrden = onOrden
   const sortIcon = (col: string) => <span className="text-gray-300 ml-0.5 text-[10px]">{orden.col === col ? (orden.dir === 'asc' ? '↑' : '↓') : '↕'}</span>
 
   const antiguedad = (fecha: string) => {
@@ -247,7 +192,7 @@ export default function ClientesTabla({
     <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
       <div className="grid grid-cols-3 border-b border-gray-100">
         {TABS.map(t => (
-          <button key={t.key} onClick={() => { setTab(t.key as Tab); setPagina(1); setSeleccion(new Set()) }}
+          <button key={t.key} onClick={() => { onTab(t.key as Tab); setSeleccion(new Set()) }}
             className={`py-3.5 text-sm font-medium transition border-b-2 text-center ${
               tab === t.key ? 'border-gray-900 text-gray-900 font-bold' : 'border-transparent text-gray-400 hover:text-gray-700'
             }`}>
@@ -259,7 +204,8 @@ export default function ClientesTabla({
       <div className="px-5 py-3 border-b border-gray-100 space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-xs text-gray-500 font-medium">
-            {filtrados.length} Clientes
+            {total.toLocaleString('es-MX')} Clientes
+            {cargando && <span className="ml-2 text-gray-300">actualizando…</span>}
             {seleccion.size > 0 && <span className="text-indigo-600 font-bold ml-1">({seleccion.size} seleccionados)</span>}
           </span>
           {seleccion.size > 0 && (
@@ -275,12 +221,12 @@ export default function ClientesTabla({
         <ClientesFilters filtros={filtros} onChange={setFiltro} onLimpiar={limpiar} />
       </div>
 
-      <div className="overflow-x-auto">
+      <div className={`overflow-x-auto transition-opacity ${cargando ? 'opacity-50' : ''}`}>
         <table className="w-full text-left text-xs text-gray-500">
           <thead className="bg-gray-50 border-b border-gray-100 text-[11px] font-bold uppercase tracking-wide text-gray-400">
             <tr>
               <th className="px-2.5 py-2.5 xl:px-4 xl:py-3">
-                <input type="checkbox" checked={seleccion.size === paginados.length && paginados.length > 0}
+                <input type="checkbox" checked={todosPagina}
                   onChange={toggleAll} className="rounded border-gray-300 text-indigo-600 cursor-pointer" />
               </th>
               <th className="px-2.5 py-2.5 xl:px-4 xl:py-3 cursor-pointer hover:text-gray-700" onClick={() => toggleOrden('nombre')}>Cliente {sortIcon('nombre')}</th>
@@ -399,7 +345,7 @@ export default function ClientesTabla({
             .map((n, idx, arr) => (
               <div key={n} className="flex items-center">
                 {idx > 0 && arr[idx - 1] !== n - 1 && <span className="text-gray-400 text-xs px-1">...</span>}
-                <button onClick={() => setPagina(n)}
+                <button onClick={() => onPagina(n)}
                   className={`w-7 h-7 rounded-lg text-xs font-bold transition ${pagina === n ? 'bg-gray-900 text-white' : 'hover:bg-gray-100 text-gray-500'}`}>
                   {n}
                 </button>

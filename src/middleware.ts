@@ -12,6 +12,16 @@ const PUBLIC_ROUTES = [
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
 
+  // Forzar https: si alguien entra con http:// se le manda a https:// (en local no)
+  const proto = request.headers.get('x-forwarded-proto')
+  const host  = request.headers.get('host') || ''
+  if (proto === 'http' && !host.startsWith('localhost') && !host.startsWith('127.0.0.1')) {
+    const url = request.nextUrl.clone()
+    url.protocol = 'https:'
+    url.port = ''
+    return NextResponse.redirect(url, 308)
+  }
+
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/api') ||

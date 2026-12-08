@@ -1,11 +1,13 @@
 'use client'
 // src/context/AuthContext.tsx — quién está dentro del CRM.
 // Arranca al instante con lo guardado en el navegador y se pone al día en segundo plano.
+// Es el ÚNICO lugar que consulta al staff logueado: también trae sus sucursales vinculadas,
+// así el selector de sucursal y el menú ya no vuelven a preguntar lo mismo.
 import { createContext, useContext, useEffect, useMemo, useRef, useState, ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Rol, Modulo, tieneAcceso, puedeEditar, esGlobal } from '@/lib/permisos'
 
-interface StaffSesion {
+export interface StaffSesion {
   id:              string
   nombre:          string
   primer_apellido: string
@@ -13,7 +15,8 @@ interface StaffSesion {
   rol:             Rol
   sucursal_id:     string | null
   foto_url:        string | null
-  tipo?:           string | null   // Coach, Front, Manager… (el menú lo usa para el checador; antes era otra consulta)
+  tipo?:           string | null   // Coach, Front, Manager… (el menú lo usa para el checador)
+  sucursales_ids?: string[]        // sucursales vinculadas (staff_sucursales); lo usa el selector de sucursal
 }
 
 interface AuthContextType {
@@ -33,7 +36,7 @@ const AuthContext = createContext<AuthContextType>({
 })
 
 const CLAVE = 'navy_staff'
-const COLUMNAS = 'id, nombre, primer_apellido, email, rol, sucursal_asignada_id, foto_url, tipo'
+const COLUMNAS = 'id, nombre, primer_apellido, email, rol, sucursal_asignada_id, foto_url, tipo, staff_sucursales(sucursal_id)'
 
 const aSesion = (data: any): StaffSesion => ({
   id:              data.id,
@@ -44,6 +47,7 @@ const aSesion = (data: any): StaffSesion => ({
   sucursal_id:     data.sucursal_asignada_id,
   foto_url:        data.foto_url,
   tipo:            data.tipo ?? null,
+  sucursales_ids:  (data.staff_sucursales || []).map((v: any) => v.sucursal_id).filter(Boolean),
 })
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -53,6 +57,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // pestaña del navegador aunque sea el mismo usuario; si se recargara todo, el CRM "parpadea" y
   // se borran los drawers abiertos. Solo se recarga si de verdad cambió el usuario.
   const usuarioActual = useRef<string | null>(null)
+  // Si ya hay una carga en camino, las demás llamadas esperan esa misma (antes salían 2 consultas
+  // iguales al abrir el CRM: la del arranque y la del SIGNED_IN que llega casi al mismo tiempo).
+  const enCurso = useRef<Promise<void> | null>(null)
 
   // Solo cambia el staff si los datos son distintos (mismo contenido = mismo objeto, sin re-render)
   const setStaff = (nuevo: StaffSesion | null) =>
@@ -80,14 +87,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => subscription.unsubscribe()
   }, [])
 
-  const fetchStaff = async () => {
+  const fetchStaff = () => {
+    if (!enCurso.current) enCurso.current = cargar().finally(() => { enCurso.current = null })
+    return enCurso.current
+  }
+
+  const cargar = async () => {
     const { data: { session } } = await supabase.auth.getSession()   // local, no va a internet
     if (!session) { usuarioActual.current = null; setStaff(null); setLoading(false); return }
     usuarioActual.current = session.user.id
     const correo = (session.user.email || '').toLowerCase()
-
-    // (Antes aquí se escribía en la tabla clientes cada vez que alguien del staff abría el CRM.
-    //  Eso es cosa de la app de clientes, no del CRM: se quitó.)
 
     // 1) Lo guardado en el navegador, si es de esta misma persona: el CRM arranca sin esperar
     let enCache = false
@@ -97,17 +106,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {}
 
     // 2) Al día desde la base (en segundo plano si ya había algo guardado)
-    const consulta = supabase.from('staff').select(COLUMNAS).eq('email', session.user.email).single()
-    const termina = ({ data }: { data: any }) => {
-      if (data) {
-        const s = aSesion(data)
-        setStaff(s)
-        try { localStorage.setItem(CLAVE, JSON.stringify(s)) } catch {}
-      }
-      setLoading(false)
+    const { data } = await supabase.from('staff').select(COLUMNAS).eq('email', session.user.email).single()
+    if (usuarioActual.current !== session.user.id) return             // cambió de usuario mientras cargaba
+    if (data) {
+      const s = aSesion(data)
+      setStaff(s)
+      try { localStorage.setItem(CLAVE, JSON.stringify(s)) } catch {}
+    } else if (!enCache) {
+      setStaff(null)
     }
-    if (enCache) consulta.then(termina)
-    else termina(await consulta)
+    setLoading(false)
   }
 
   // El mismo objeto mientras no cambie nada: así las pantallas no se vuelven a dibujar de más

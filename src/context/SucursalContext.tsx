@@ -3,12 +3,11 @@
 // Dirección: ve todas las sucursales y "Global".
 // Todo el demás staff: SOLO sus sucursales vinculadas (staff_sucursales + sucursal asignada), sin "Global".
 //
-// Velocidad: ninguna pantalla pide datos hasta que esto termina. Antes eran 4 consultas en fila
-// (sucursales → sesión → staff → staff_sucursales) en CADA carga del CRM. Ahora:
-//   1) arranca al instante con lo que se guardó la última vez (si es la misma persona), y
-//   2) se pone al día con 2 consultas al mismo tiempo, en segundo plano.
-import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, ReactNode } from 'react'
+// Velocidad: ya NO consulta al staff (eso lo hace AuthContext una sola vez y aquí se reutiliza).
+// Solo pide la lista de sucursales, y arranca con la que se guardó la última vez.
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/context/AuthContext'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 interface Sucursal {
@@ -32,7 +31,7 @@ interface SucursalContextType {
 // así no ve datos de ninguna sucursal (en vez de verlo todo como si fuera "Global").
 const NINGUNA = '00000000-0000-0000-0000-000000000000'
 const CLAVE = 'navy_sucursal_activa'
-const CACHE = 'navy_sucursales_cache_v1'
+const CACHE_LISTA = 'navy_sucursales_lista_v2'
 
 // ─── Context ──────────────────────────────────────────────────────────────────
 const SucursalContext = createContext<SucursalContextType>({
@@ -42,13 +41,32 @@ const SucursalContext = createContext<SucursalContextType>({
 
 // ─── Provider ─────────────────────────────────────────────────────────────────
 export function SucursalProvider({ children }: { children: ReactNode }) {
+  const { staff, loading: cargandoAuth } = useAuth()
+  const [lista,          setLista]          = useState<Sucursal[] | null>(null)   // todas las activas
   const [sucursales,     setSucursales]     = useState<Sucursal[]>([])
   const [sucursalActiva, setActiva]         = useState<Sucursal | null>(null)
   const [puedeGlobal,    setPuedeGlobal]    = useState(false)
   const [sinSucursales,  setSinSucursales]  = useState(false)
   const [cargando,       setCargando]       = useState(true)
-  // Usuario con el que se calcularon las sucursales (ver onAuthStateChange abajo)
-  const usuarioActual = useRef<string | null | undefined>(undefined)
+
+  // 1) Lista de sucursales: la guardada al instante + UNA consulta para ponerla al día
+  useEffect(() => {
+    let vivo = true
+    try { localStorage.removeItem('navy_sucursales_cache_v1') } catch {}   // caché de la versión anterior
+    try {
+      const c = JSON.parse(localStorage.getItem(CACHE_LISTA) || 'null')
+      if (Array.isArray(c)) setLista(c)
+    } catch {}
+    supabase.from('sucursales').select('id, nombre, ciudad, color').eq('estatus', 'Activa').order('nombre')
+      .then(({ data, error }) => {
+        if (!vivo) return
+        if (error || !data) { setLista(prev => prev ?? []); return }   // sin internet: se queda con lo guardado
+        const l: Sucursal[] = data.map((s: any) => ({ ...s, nombre: (s.nombre || '').trim() }))
+        setLista(prev => JSON.stringify(prev) === JSON.stringify(l) ? prev : l)
+        try { localStorage.setItem(CACHE_LISTA, JSON.stringify(l)) } catch {}
+      })
+    return () => { vivo = false }
+  }, [])
 
   const aplicar = useCallback((permitidas: Sucursal[], global: boolean) => {
     // Si la lista no cambió, se conserva el mismo arreglo (evita recargas en las pantallas)
@@ -65,61 +83,21 @@ export function SucursalProvider({ children }: { children: ReactNode }) {
     setCargando(false)
   }, [])
 
-  const cargar = useCallback(async () => {
-    const { data: { session } } = await supabase.auth.getSession()   // local, no va a internet
-    const uid = session?.user?.id ?? null
-    usuarioActual.current = uid
-    const correo = session?.user?.email
-
-    // 1) Lo guardado de la última vez (misma persona): las pantallas arrancan ya
-    let enCache = false
-    if (uid) {
-      try {
-        const c = JSON.parse(localStorage.getItem(CACHE) || 'null')
-        if (c && c.uid === uid && Array.isArray(c.permitidas)) { aplicar(c.permitidas, !!c.global); enCache = true }
-      } catch {}
-    } else {
-      try { localStorage.removeItem(CACHE) } catch {}
-    }
-    if (!enCache) setCargando(true)
-
-    // 2) Al día: las dos consultas al mismo tiempo (el staff ya trae sus sucursales vinculadas)
-    const [{ data: todas, error }, { data: st }] = await Promise.all([
-      supabase.from('sucursales').select('id, nombre, ciudad, color').eq('estatus', 'Activa').order('nombre'),
-      correo
-        ? supabase.from('staff').select('id, rol, sucursal_asignada_id, staff_sucursales(sucursal_id)').ilike('email', correo).maybeSingle()
-        : Promise.resolve({ data: null as any }),
-    ])
-    if (usuarioActual.current !== uid) return                         // cambió de usuario mientras cargaba
-    if (error && enCache) return                                       // sin internet: se queda con lo guardado
-    const lista: Sucursal[] = (todas || []).map((s: any) => ({ ...s, nombre: (s.nombre || '').trim() }))
-
-    let permitidas = lista
-    let global = true
-    if (st && st.rol !== 'direccion') {
-      global = false
-      const ids = new Set<string>([...((st as any).staff_sucursales || []).map((v: any) => v.sucursal_id), st.sucursal_asignada_id].filter(Boolean))
-      permitidas = lista.filter(s => ids.has(s.id))
-    }
-    aplicar(permitidas, global)
-    if (uid && !error) { try { localStorage.setItem(CACHE, JSON.stringify({ uid, permitidas, global })) } catch {} }
-  }, [aplicar])
-
+  // 2) Qué sucursales puede ver: sale del staff que ya cargó AuthContext (sin otra consulta)
+  const llaveStaff = staff
+    ? `${staff.id}|${staff.rol}|${staff.sucursal_id ?? ''}|${staff.sucursales_ids ? staff.sucursales_ids.join(',') : '?'}`
+    : ''
   useEffect(() => {
-    cargar()
-    // Al entrar o salir de sesión, se vuelve a calcular qué sucursales puede ver.
-    // Supabase dispara SIGNED_IN cada vez que regresas a la pestaña aunque sea el mismo usuario:
-    // en ese caso NO se recarga (antes eso ponía "cargando", las pantallas se recargaban y se
-    // borraban los drawers abiertos).
-    const { data: sub } = supabase.auth.onAuthStateChange((evento, session) => {
-      const uid = session?.user?.id ?? null
-      if (evento === 'SIGNED_OUT') { try { localStorage.removeItem(CACHE) } catch {} }
-      const cambio = evento === 'SIGNED_OUT' ||
-        ((evento === 'SIGNED_IN' || evento === 'USER_UPDATED') && uid !== usuarioActual.current)
-      if (cambio) setTimeout(() => cargar(), 0)              // fuera del callback de Supabase
-    })
-    return () => sub.subscription.unsubscribe()
-  }, [cargar])
+    if (lista === null) return                       // todavía no hay lista de sucursales
+    if (!staff) {
+      if (!cargandoAuth) aplicar([], false)          // sin sesión o sin registro de staff
+      return
+    }
+    if (staff.rol === 'direccion') { aplicar(lista, true); return }
+    if (!staff.sucursales_ids) return                // guardado viejo sin sus sucursales: esperar el dato al día
+    const ids = new Set<string>([...staff.sucursales_ids, staff.sucursal_id].filter(Boolean) as string[])
+    aplicar(lista.filter(s => ids.has(s.id)), false)
+  }, [lista, llaveStaff, cargandoAuth, aplicar]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const setSucursalActiva = useCallback((s: Sucursal | null) => {
     if (!s && !puedeGlobal) return                                   // solo dirección puede ver Global

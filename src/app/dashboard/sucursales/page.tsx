@@ -39,57 +39,30 @@ export default function SucursalesPage() {
   const [sucursalEdit, setSucursalEdit] = useState<any>(null)
 
   // ── Fetch ──────────────────────────────────────────────────────────────────
+  // Dos consultas al mismo tiempo: las sucursales y sus números ya calculados en la base
+  // (antes se bajaban todos los clientes y pagos de cada sucursal al navegador, una tras otra).
   const fetchSucursales = async () => {
-    setLoading(true)
-
-    const { data: suc, error } = await supabase
-      .from('sucursales')
-      .select('*')
-      .order('created_at', { ascending: true })
-
+    const [{ data: suc, error }, { data: res }] = await Promise.all([
+      supabase.from('sucursales').select('*').order('created_at', { ascending: true }),
+      supabase.rpc('sucursales_resumen'),
+    ])
     if (error || !suc) { setLoading(false); return }
+    const r: Record<string, any> = (res as any) || {}
 
-    // Para cada sucursal, traemos sus clientes y pagos
-    const stats = await Promise.all(suc.map(async (s) => {
-      
-      const { data: clientes } = await supabase
-        .from('clientes')
-        .select('id, estatus')
-        .eq('sucursal_id', s.id)
-
-      const { data: pagos } = await supabase
-        .from('pagos')
-        .select('monto, fecha_pago, cliente_id')
-        .in('cliente_id', (clientes || []).map(c => c.id))
-
-      const totalClientes = clientes?.length || 0
-      const activos  = clientes?.filter(c => c.estatus === 'Activo').length   || 0
-      const lost     = clientes?.filter(c => c.estatus === 'Inactivo').length || 0
-      const failed   = clientes?.filter(c => c.estatus === 'Vencido').length  || 0
-      const expired  = totalClientes - activos - lost - failed
-
-      // Ingresos totales
-      const ingresos = pagos?.reduce((a, p) => a + Number(p.monto), 0) || 0
-
-      // Ingresos mes actual vs mes anterior para crecimiento
-      const ahora      = new Date()
-      const inicioMes  = new Date(ahora.getFullYear(), ahora.getMonth(), 1).toISOString()
-      const inicioAnterior = new Date(ahora.getFullYear(), ahora.getMonth() - 1, 1).toISOString()
-      const finAnterior    = new Date(ahora.getFullYear(), ahora.getMonth(), 0).toISOString()
-
-      const ingresosMes      = pagos?.filter(p => p.fecha_pago >= inicioMes).reduce((a, p) => a + Number(p.monto), 0) || 0
-      const ingresosAnterior = pagos?.filter(p => p.fecha_pago >= inicioAnterior && p.fecha_pago <= finAnterior).reduce((a, p) => a + Number(p.monto), 0) || 0
-
-      const crecimiento = ingresosAnterior > 0
-        ? Math.round(((ingresosMes - ingresosAnterior) / ingresosAnterior) * 100)
-        : 0
-
-      const retencion = totalClientes > 0 ? Math.round((activos / totalClientes) * 100) : 0
-
-      return { ...s, ingresos, crecimiento, retencion, totalClientes, activos, lost, failed, expired: Math.max(expired, 0) }
+    setSucursales(suc.map((s: any) => {
+      const x = r[s.id] || {}
+      const totalClientes = x.totalClientes || 0
+      const activos = x.activos || 0, lost = x.lost || 0, failed = x.failed || 0
+      const mes = Number(x.mes || 0), anterior = Number(x.anterior || 0)
+      return {
+        ...s,
+        ingresos:    Number(x.ingresos || 0),
+        crecimiento: anterior > 0 ? Math.round(((mes - anterior) / anterior) * 100) : 0,
+        retencion:   totalClientes > 0 ? Math.round((activos / totalClientes) * 100) : 0,
+        totalClientes, activos, lost, failed,
+        expired: Math.max(totalClientes - activos - lost - failed, 0),
+      }
     }))
-
-    setSucursales(stats)
     setLoading(false)
   }
 

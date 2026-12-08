@@ -1,12 +1,12 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useSucursal } from '@/context/SucursalContext'
 import { Upload, Plus, RefreshCw, Link2 } from 'lucide-react'
 import ModalLinkPago from '@/components/pagos/ModalLinkPago'
 import ClientesMetricas from '@/components/clientes/ClientesMetricas'
-import ClientesTabla from '@/components/clientes/ClientesTabla'
+import ClientesTabla, { POR_PAGINA, FILTROS_VACIOS, type Filtros, type Tab, type Orden } from '@/components/clientes/ClientesTabla'
 import DrawerNuevoCliente from '@/components/clientes/DrawerNuevoCliente'
 import DrawerEditarCliente from '@/components/clientes/DrawerEditarCliente'
 import DrawerCliente from '@/components/clientes/drawer/DrawerCliente'
@@ -28,9 +28,21 @@ const formatearFechaLocal = (fRaw: any): string => {
 export default function ClientesPage() {
   const { sucursalId, sucursalActiva } = useSucursal()
 
+  // Clientes: la base regresa solo los 15 de la página (función clientes_pagina), ya filtrados y ordenados.
+  // Antes se bajaban TODOS los clientes de la sucursal (840 en Condesa) para mostrar 15.
   const [clientes, setClientes] = useState<any[]>([])
-  const [clientesFiltrados, setClientesFiltrados] = useState<any[]>([])
-  const [loading, setLoading] = useState(true)
+  const [total, setTotal] = useState(0)
+  const [pctTarjeta, setPctTarjeta] = useState(0)
+  const [metricas, setMetricas] = useState({ activos: 0, expirados: 0, pagos_fallidos: 0, perdidos: 0 })
+  const [loading, setLoading] = useState(true)          // solo la primera vez (pantalla completa)
+  const [actualizando, setActualizando] = useState(false)
+  const [errorCarga, setErrorCarga] = useState<string | null>(null)
+
+  const [tab, setTab] = useState<Tab>('todo')
+  const [filtros, setFiltros] = useState<Filtros>(FILTROS_VACIOS)
+  const [orden, setOrden] = useState<Orden>({ col: '', dir: 'asc' })
+  const [pagina, setPagina] = useState(1)
+
   const [nuevoOpen, setNuevoOpen] = useState(false)
   const [drawerClienteId, setDrawerClienteId] = useState<string | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -44,84 +56,83 @@ export default function ClientesPage() {
   const [idsAEliminar, setIdsAEliminar] = useState<string[]>([])
   const [eliminando, setEliminando] = useState(false)
 
-  // Cargar registros por lotes desde Supabase (tipado corregido con string | null)
-  const fetchAllTableComplete = async (tableName: string, sucursalFiltro?: string | null) => {
+  // Lo que se teclea (nombre, sucursal, plan) se busca 300 ms después de dejar de escribir
+  const [texto, setTexto] = useState({ nombre: '', sucursal: '', plan: '' })
+  useEffect(() => {
+    const t = setTimeout(() => setTexto(prev =>
+      prev.nombre === filtros.nombre && prev.sucursal === filtros.sucursal && prev.plan === filtros.plan
+        ? prev : { nombre: filtros.nombre, sucursal: filtros.sucursal, plan: filtros.plan }), 300)
+    return () => clearTimeout(t)
+  }, [filtros.nombre, filtros.sucursal, filtros.plan])
+
+  const sucFiltro = sucursalId && !['global', 'null', 'undefined'].includes(String(sucursalId).trim().toLowerCase()) ? sucursalId : null
+
+  const argumentos = useCallback((offset: number, limit: number | null) => ({
+    p_suc: sucFiltro,
+    p_q: texto.nombre,
+    p_tab: tab,
+    p_canal: filtros.canal,
+    p_estado: filtros.estado,
+    p_sucursal: texto.sucursal,
+    p_plan: texto.plan,
+    p_desde: filtros.fechaInicio,
+    p_hasta: filtros.fechaFin,
+    p_orden: orden.col,
+    p_dir: orden.dir,
+    p_offset: offset,
+    p_limit: limit,
+  }), [sucFiltro, texto, tab, filtros.canal, filtros.estado, filtros.fechaInicio, filtros.fechaFin, orden])
+
+  // Solo vale la última respuesta (si cambias rápido de página o filtro, las viejas se ignoran)
+  const ultima = useRef(0)
+  const fetchClientes = useCallback(async () => {
+    const id = ++ultima.current
+    setActualizando(true)
+    const { data, error } = await supabase.rpc('clientes_pagina', argumentos((pagina - 1) * POR_PAGINA, POR_PAGINA))
+    if (id !== ultima.current) return
+    if (error) {
+      console.error('Error al cargar clientes:', error)
+      setErrorCarga(error.message)
+    } else {
+      const r: any = data || {}
+      setClientes(r.filas || [])
+      setTotal(r.total || 0)
+      setPctTarjeta(r.pct_tarjeta || 0)
+      if (r.metricas) setMetricas(r.metricas)
+      setErrorCarga(null)
+      // Si la página quedó vacía (p. ej. después de borrar), regresar a la última que sí tiene
+      const paginas = Math.max(1, Math.ceil((r.total || 0) / POR_PAGINA))
+      if (pagina > paginas) setPagina(paginas)
+    }
+    setActualizando(false)
+    setLoading(false)
+  }, [argumentos, pagina])
+
+  useEffect(() => { fetchClientes() }, [fetchClientes])
+
+  // Al cambiar de sucursal: regresar a la página 1
+  useEffect(() => { setPagina(1) }, [sucFiltro])
+
+  const onFiltro = (k: string, v: string) => { setFiltros(p => ({ ...p, [k]: v })); setPagina(1) }
+  const onLimpiar = () => { setFiltros(FILTROS_VACIOS); setPagina(1) }
+  const onTab = (t: Tab) => { setTab(t); setPagina(1) }
+  const onOrden = (col: string) => { setOrden(o => ({ col, dir: o.col === col && o.dir === 'asc' ? 'desc' : 'asc' })); setPagina(1) }
+
+  // Para exportar (solo tablas que no son clientes)
+  const fetchAllTableComplete = async (tableName: string) => {
     let allData: any[] = []
     let page = 0
     const pageSize = 1000
-    let keepFetching = true
-
-    while (keepFetching) {
-      let q = supabase
-        .from(tableName)
-        .select(
-          tableName === 'clientes'
-            ? '*, sucursales(nombre, color), membresias(id, fecha_inicio, fecha_fin, estatus, origen, paquete_id, notas, paquetes(nombre))'
-            : '*'
-        )
-        .range(page * pageSize, (page + 1) * pageSize - 1)
-
-      if (tableName === 'clientes') {
-        q = q.order('created_at', { ascending: false })
-        const filtroLimpio = sucursalFiltro ? String(sucursalFiltro).trim().toLowerCase(): ''
-        if (sucursalFiltro && sucursalFiltro !== 'global' && filtroLimpio !== 'null' && filtroLimpio !== 'undefined') {
-          q = q.eq('sucursal_id', sucursalFiltro)
-        }
-      }
-
-      const { data, error } = await q
-
-      if (error) {
-        console.warn(`Error al consultar ${tableName}:`, error)
-        break
-      }
-      if (data && data.length > 0) {
-        allData = [...allData, ...data]
-        if (data.length < pageSize) keepFetching = false
-        else page++
-      } else {
-        keepFetching = false
-      }
+    while (true) {
+      const { data, error } = await supabase.from(tableName).select('*').range(page * pageSize, (page + 1) * pageSize - 1)
+      if (error) { console.warn(`Error al consultar ${tableName}:`, error); break }
+      if (!data || data.length === 0) break
+      allData = allData.concat(data)
+      if (data.length < pageSize) break
+      page++
     }
     return allData
   }
-
-  const fetchClientes = async () => {
-    setLoading(true)
-    try {
-      // Antes: se descargaban TODAS las reservas (20 mil+, de mil en mil) y se cruzaban aquí contra cada cliente.
-      // Ahora la base regresa solo {cliente: [clases del mes, última visita, % asistencia]} en una respuesta,
-      // y se pide al mismo tiempo que los clientes.
-      const filtro = sucursalId && !['global', 'null', 'undefined'].includes(String(sucursalId).trim().toLowerCase()) ? sucursalId : null
-      const [data, asis] = await Promise.all([
-        fetchAllTableComplete('clientes', sucursalId),
-        supabase.rpc('clientes_asistencia', { p_suc: filtro }).then(r => (r.data || {}) as Record<string, [number, string | null, number]>),
-      ])
-
-      if (data) {
-        const enriquecidos = data.map(c => {
-          const a = asis[c.id]
-          return {
-            ...c,
-            clases_mes: a ? a[0] : 0,
-            ultima_visita: a?.[1] || undefined,
-            asistencia_pct: a ? a[2] : 0,
-          }
-        })
-
-        setClientes(enriquecidos)
-        setClientesFiltrados(enriquecidos)
-      }
-    } catch (err) {
-      console.error('Error al cargar clientes:', err)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    fetchClientes()
-  }, [sucursalId])
 
   const extraerTextoMetodo = (valor: any): string | null => {
     if (!valor) return null
@@ -137,7 +148,10 @@ export default function ClientesPage() {
     try {
       setExportando(true)
 
-      const listaAExportar = clientesFiltrados.length > 0 ? clientesFiltrados : clientes
+      // Todos los que cumplen los filtros (no solo la página), ya armados por la base
+      const { data: exp, error: errExp } = await supabase.rpc('clientes_pagina', argumentos(0, null))
+      if (errExp) throw errExp
+      const listaAExportar: any[] = (exp as any)?.filas || []
 
       if (!listaAExportar || listaAExportar.length === 0) {
         setExportando(false)
@@ -409,13 +423,13 @@ export default function ClientesPage() {
   }
 
   const handleRenovar = async (ids: string[]) => {
-    for (const id of ids) {
-      const c = clientes.find(x => x.id === id)
-      if (!c) continue
-      const fecha = c.fecha_vencimiento_memb ? new Date(c.fecha_vencimiento_memb) : new Date()
+    // Los seleccionados pueden estar en otras páginas: su fecha se lee de la base
+    const { data } = await supabase.from('clientes').select('id, fecha_vencimiento_membresia').in('id', ids)
+    await Promise.all((data || []).map((c: any) => {
+      const fecha = c.fecha_vencimiento_membresia ? new Date(`${c.fecha_vencimiento_membresia}T12:00:00`) : new Date()
       fecha.setDate(fecha.getDate() + 30)
-      await supabase.from('clientes').update({ fecha_vencimiento_memb: fecha.toISOString(), estatus: 'Activo' }).eq('id', id)
-    }
+      return supabase.from('clientes').update({ fecha_vencimiento_membresia: fecha.toISOString().slice(0, 10), estatus: 'Activo' }).eq('id', c.id)
+    }))
     fetchClientes()
   }
 
@@ -473,13 +487,6 @@ export default function ClientesPage() {
     setEditarOpen(true)
   }
 
-  const activos = clientes.filter(c => c.estatus === 'Activo' && !c.perdido).length
-  const expirados = clientes.filter(c => {
-    const f = c.fecha_vencimiento_memb || c.fecha_venc_plan
-    return f && new Date(f) < new Date() && !c.perdido
-  }).length
-  const pagosFallidos = clientes.filter(c => c.pagos?.some((p: any) => p.estatus === 'Fallido')).length
-  const perdidos = clientes.filter(c => c.perdido).length
 
   if (loading) return (
     <div className="flex items-center justify-center h-64 text-gray-400 gap-2">
@@ -503,7 +510,7 @@ export default function ClientesPage() {
             disabled={exportando}
             className="flex items-center gap-2 border border-gray-200 bg-white text-gray-700 font-bold text-sm px-4 py-2.5 rounded-xl hover:bg-gray-50 transition disabled:opacity-50"
           >
-            <Upload size={15}/> {exportando ? 'Exportando...' : `Exportar (${clientesFiltrados.length})`}
+            <Upload size={15}/> {exportando ? 'Exportando...' : `Exportar (${total.toLocaleString('es-MX')})`}
           </button>
           <button onClick={() => setLinkPagoOpen(true)}
             title="Para personas que todavía no son clientes. A un cliente que ya existe, cóbrale desde su ficha → Enviar cobro a su app."
@@ -517,23 +524,37 @@ export default function ClientesPage() {
         </div>
       </div>
 
+      {errorCarga && (
+        <p className="rounded-xl bg-red-50 px-4 py-2.5 text-sm text-red-700">No se pudieron cargar los clientes: {errorCarga}</p>
+      )}
+
       <ClientesMetricas
-        activos={activos}
-        expirados={expirados}
-        pagosFallidos={pagosFallidos}
-        perdidos={perdidos}
+        activos={metricas.activos}
+        expirados={metricas.expirados}
+        pagosFallidos={metricas.pagos_fallidos}
+        perdidos={metricas.perdidos}
       />
 
       <ClientesTabla
         clientes={clientes}
-        onRefresh={fetchClientes}
+        total={total}
+        pctTarjeta={pctTarjeta}
+        cargando={actualizando}
+        tab={tab}
+        onTab={onTab}
+        filtros={filtros}
+        onFiltro={onFiltro}
+        onLimpiar={onLimpiar}
+        orden={orden}
+        onOrden={onOrden}
+        pagina={pagina}
+        onPagina={setPagina}
         onRenovar={handleRenovar}
         onMarcarPerdido={handleMarcarPerdido}
         onEliminarDefinitivo={handleAbrirModalEliminar}
         onCambiarPaquete={handleCambiarPaquete}
         onVerCliente={handleVerCliente}
         onEditarCliente={handleEditarCliente}
-        onFiltradosChange={setClientesFiltrados}
       />
 
       {/* Modal de confirmación estilizado */}

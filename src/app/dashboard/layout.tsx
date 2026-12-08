@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import { supabase } from '@/lib/supabase'
-import { SucursalProvider } from '@/context/SucursalContext'
+import { SucursalProvider, useSucursal } from '@/context/SucursalContext'
 import SucursalSelector     from '@/components/SucursalSelector'
 import { LayoutDashboard, Package, Bell, BarChart2, Settings, LogOut, ChevronLeft,
   ChevronRight, BookOpen, Calendar, Users, ChevronDown, DollarSign, MapPin, Puzzle,
@@ -68,19 +68,6 @@ const RUTA_A_MODULO: Record<string, Modulo> = {
   '/dashboard/configuracion':'configuracion',
 }
 
-// Tipo del staff logueado (Coach, Front, Manager…). Front Desk tiene rol "staff_navy" igual que
-// los coaches, así que para el checador se distingue por su tipo. Si el AuthContext no lo trae, se consulta.
-function useTipoStaff(staff: any): string | null {
-  const [tipo, setTipo] = useState<string | null>(staff?.tipo ?? null)
-  useEffect(() => {
-    if (!staff) { setTipo(null); return }
-    if (staff.tipo !== undefined) { setTipo(staff.tipo); return }
-    supabase.from('staff').select('tipo').eq('id', staff.id).maybeSingle()
-      .then(({ data }: { data: any }) => setTipo(data?.tipo ?? null))
-  }, [staff?.id, staff?.tipo])
-  return tipo
-}
-
 // Checador de staff: lo abren Front Desk, gerentes y dirección (el backend lo vuelve a validar).
 function puedeVerChecador(staff: any, tipo: string | null): boolean {
   if (!staff) return false
@@ -129,7 +116,7 @@ const ROLES: Record<string, string> = {
 function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const pathname = usePathname()
   const { staff, tieneAcceso, loading } = useAuth()
-  const tipoStaff = useTipoStaff(staff)
+  const tipoStaff = staff?.tipo ?? null   // ya viene con el staff (antes era otra consulta)
   const [modalBlocked, setModalBlocked] = useState<{ modulo: string } | null>(null)
   const [modalLogout, setModalLogout] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
@@ -228,7 +215,7 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
                         </div>
                       )
                       return (
-                        <Link key={item.href} href={item.href} title={collapsed ? item.label : undefined}
+                        <Link key={item.href} href={item.href} prefetch={false} title={collapsed ? item.label : undefined}
                           className={`${clases} ${active ? '' : 'hover:bg-white/[.06]'}`}>
                           {contenido}
                         </Link>
@@ -333,6 +320,18 @@ function Topbar() {
   )
 }
 
+// Las pantallas esperan a saber la sucursal antes de pedir datos. Antes arrancaban con un id
+// "vacío", pedían todo, y al llegar la sucursal lo volvían a pedir (por eso salían consultas dobles).
+function ContenidoListo({ children }: { children: React.ReactNode }) {
+  const { cargando } = useSucursal()
+  if (cargando) return (
+    <div className="flex h-64 items-center justify-center gap-2 text-sm text-gray-400">
+      <span className="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-transparent" /> Cargando…
+    </div>
+  )
+  return <>{children}</>
+}
+
 // Después de iniciar sesión desde el checador del celular, regresar a "Mi día" en lugar del CRM
 function RegresoDespuesDeLogin() {
   const router = useRouter()
@@ -363,7 +362,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <Topbar />
           <main className="flex-1 overflow-auto p-6">
-            {children}
+            <ContenidoListo>{children}</ContenidoListo>
           </main>
         </div>
       </div>
