@@ -24,6 +24,8 @@ export function estadoReserva(r: any, asistencias: any[] = [], ahora: Date = new
   const st = sinAcentos(r?.estatus)
 
   // El orden importa: una reserva cancelada nunca puede verse como "Próxima".
+  // Cancelación tardía (menos de 12 h): el lugar se libera, pero cuenta como No Show
+  if ((st === 'cancelada' || st === 'cancelado') && r?.clase_consumida === true) return 'no_show'
   if (st === 'cancelada' || st === 'cancelado') return 'cancelada'
   if (st === 'no show' || st === 'noshow')      return 'no_show'
 

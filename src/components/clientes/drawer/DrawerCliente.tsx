@@ -91,7 +91,7 @@ export default function DrawerCliente({ clienteId, isOpen, onClose, onEditar }: 
     if (isOpen && clienteId && (tab === 'reservas' || tab === 'actividad')) refrescarReservas()
   }, [tab])
 
-  const noShows = reservas.filter(r => r.estatus === 'No Show').length
+  const noShows = reservas.filter(r => r.estatus === 'No Show' || (['Cancelada', 'Cancelado'].includes(r.estatus) && r.clase_consumida === true)).length
 
   const TABS: { key: Tab; label: string }[] = [
     // { key: 'resumen',        label: 'Resumen'                              },
