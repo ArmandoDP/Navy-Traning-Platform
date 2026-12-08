@@ -50,6 +50,15 @@ async function buscarCliente(email?: string | null) {
   return data?.[0] || null
 }
 
+// Regla de cancelación: con 12 h o más de anticipación es una cancelación normal; con menos de 12 h (y la clase sigue
+// activa) el lugar se libera igual y la lista de espera corre igual, pero la reserva queda consumida: en el CRM es un No Show.
+const VENTANA_CANCELACION_MS = 12 * 3600 * 1000
+function cancelacion(clase: { horario?: string | null; estado?: string | null }) {
+  const faltan = clase.horario ? new Date(clase.horario).getTime() - Date.now() : null
+  const tardia = faltan !== null && faltan > 0 && faltan < VENTANA_CANCELACION_MS && (clase.estado ?? 'Activa') === 'Activa'
+  return tardia ? { estatus: 'Cancelada', clase_consumida: true } : { estatus: 'Cancelada' }
+}
+
 export async function POST(req: NextRequest) {
   const body = await req.json()
   console.log('Webhook Wellhub recibido:', body.event_type)
@@ -299,7 +308,7 @@ export async function POST(req: NextRequest) {
             .eq('id', booking.id)
 
           const { data: clase } = await supabase
-            .from('clases').select('id')
+            .from('clases').select('id, horario, estado')
             .eq('wellhub_slot_id', booking.wellhub_slot_id)
             .maybeSingle()
 
@@ -313,7 +322,7 @@ export async function POST(req: NextRequest) {
 
               if (!otras?.length) {
                 // Nunca pisa una asistencia ya registrada ('Asistió'): solo cancela reservas que siguen abiertas
-                await supabase.from('reservas').update({ estatus: 'Cancelada' }).eq('id', booking.reserva_id).neq('estatus', 'Asistió')
+                await supabase.from('reservas').update(cancelacion(clase)).eq('id', booking.reserva_id).neq('estatus', 'Asistió')
               } else {
                 console.log(`Wellhub cancelado ${bookingNumber}: la reserva sigue porque tiene otro booking vigente`)
               }
@@ -322,7 +331,7 @@ export async function POST(req: NextRequest) {
               const { data: r } = await supabase.from('reservas').select('id')
                 .eq('clase_id', clase.id).eq('cliente_id', booking.cliente_id)
                 .eq('origen', 'Wellhub').neq('estatus', 'Cancelada').limit(1)
-              if (r?.[0]) await supabase.from('reservas').update({ estatus: 'Cancelada' }).eq('id', r[0].id).neq('estatus', 'Asistió')
+              if (r?.[0]) await supabase.from('reservas').update(cancelacion(clase)).eq('id', r[0].id).neq('estatus', 'Asistió')
             }
 
             await sincronizarCupos(clase.id)
