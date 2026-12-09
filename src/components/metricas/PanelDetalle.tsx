@@ -304,12 +304,44 @@ export default function PanelDetalle({ pedido, periodo, sucursalId, sucursalNomb
     return filas.filter(r => (!f || f.fn(r)) && (!q || JSON.stringify(r).toLowerCase().includes(q)))
   }, [filas, base, filtro, busca])
 
-  const descargar = () => {
+  // Excel: hoja "Resumen" (qué es, de dónde, cuándo) + hoja con el detalle (columnas a su medida y con filtros)
+  // CSV: solo el detalle, para cargarlo en otro sistema
+  const nombreArchivo = () => `${cfg!.titulo}${filtro ? ` - ${filtro}` : ''} - ${sucursalNombre} - ${rangoTxt}`.replace(/[\\/:*?"<>|]/g, '-')
+  const descargar = (formato: 'xlsx' | 'csv') => {
     if (!cfg || !visibles.length) return
-    const hoja = XLSX.utils.json_to_sheet(visibles.map(cfg.excel))
+    const datos = visibles.map(cfg.excel)
+    const hoja = XLSX.utils.json_to_sheet(datos)
+    if (formato === 'csv') {
+      const csv = XLSX.utils.sheet_to_csv(hoja)
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' }))
+      a.download = `${nombreArchivo()}.csv`
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+      return
+    }
+    // Ancho de cada columna según lo más largo que trae (entre 10 y 50 caracteres)
+    const columnas = Object.keys(datos[0] || {})
+    hoja['!cols'] = columnas.map(c => ({ wch: Math.min(50, Math.max(10, c.length + 2, ...datos.map(d => String(d[c] ?? '').length + 2))) }))
+    if (hoja['!ref']) hoja['!autofilter'] = { ref: hoja['!ref'] }
+
+    const resumen = XLSX.utils.aoa_to_sheet([
+      [cfg.titulo],
+      [cfg.descripcion],
+      [],
+      ['Sucursal', sucursalNombre],
+      ['Periodo', rangoTxt],
+      ...(filtro ? [['Filtro', filtro]] : []),
+      ...(busca.trim() ? [['Búsqueda', busca.trim()]] : []),
+      ['Registros', datos.length],
+      ['Generado', new Date().toLocaleString('es-MX', { timeZone: 'America/Mexico_City' })],
+    ])
+    resumen['!cols'] = [{ wch: 14 }, { wch: 70 }]
+
     const libro = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(libro, hoja, cfg.titulo.slice(0, 31))
-    XLSX.writeFile(libro, `${cfg.titulo}${filtro ? ` - ${filtro}` : ''} - ${sucursalNombre} - ${rangoTxt}.xlsx`)
+    XLSX.utils.book_append_sheet(libro, resumen, 'Resumen')
+    XLSX.utils.book_append_sheet(libro, hoja, 'Detalle')
+    XLSX.writeFile(libro, `${nombreArchivo()}.xlsx`)
   }
 
   const abrir = (f: F) => {
@@ -350,10 +382,16 @@ export default function PanelDetalle({ pedido, periodo, sucursalId, sucursalNomb
                       </button>
                     )
                   })}
-                  <button onClick={descargar} disabled={!visibles.length}
-                    className="ml-auto flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-extrabold transition hover:bg-white/15 disabled:opacity-40">
-                    <Download size={13} /> Descargar Excel
-                  </button>
+                  <div className="ml-auto flex gap-1">
+                    <button onClick={() => descargar('xlsx')} disabled={!visibles.length}
+                      className="flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-extrabold transition hover:bg-white/15 disabled:opacity-40">
+                      <Download size={13} /> Excel
+                    </button>
+                    <button onClick={() => descargar('csv')} disabled={!visibles.length} title="Para cargarlo en otro sistema"
+                      className="rounded-xl bg-white/10 px-3 py-1.5 text-xs font-extrabold transition hover:bg-white/15 disabled:opacity-40">
+                      CSV
+                    </button>
+                  </div>
                 </div>
               </header>
 

@@ -1,208 +1,106 @@
 'use client'
-import { useEffect, useState }      from 'react'
-import { supabase }                 from '@/lib/supabase'
-import { RefreshCw }                from 'lucide-react'
-import ReportesMetricas             from '@/components/reportes/ReportesMetricas'
-import ReportesSucursalCard         from '@/components/reportes/ReportesSucursalCard'
-import ReportesGrafica              from '@/components/reportes/ReportesGrafica'
-import * as XLSX                    from 'xlsx'
-import jsPDF                        from 'jspdf'
-import autoTable                    from 'jspdf-autotable'
+// src/app/dashboard/reportes/page.tsx — catálogo del módulo de Reportes.
+// Cada tarjeta abre su reporte: periodo, sucursal, totales, vista previa y descarga en Excel o CSV.
+import { useState } from 'react'
+import Link from 'next/link'
+import { motion, AnimatePresence } from 'framer-motion'
+import { Receipt, BarChart3, CreditCard, Coffee, Users, AlertCircle, CalendarDays, Smartphone, Lock, Sparkles } from 'lucide-react'
+import { useAuth } from '@/context/AuthContext'
+
+const NEGRO = '#171B24'
+type Publico = 'Dirección' | 'Contador' | 'Gerencia'
+const COLOR: Record<Publico, string> = {
+  'Dirección': 'bg-violet-100 text-violet-800',
+  'Contador': 'bg-sky-100 text-sky-800',
+  'Gerencia': 'bg-green-100 text-green-800',
+}
+
+const REPORTES: { href: string; titulo: string; texto: string; publico: Publico; icono: React.ElementType; listo: boolean; soloDireccion?: boolean }[] = [
+  { href: '/dashboard/reportes/transacciones', titulo: 'Transacciones', publico: 'Contador', icono: Receipt, listo: true,
+    texto: 'Cada cobro del periodo: membresías, paquetes y The Galley, con método, comisión y neto.' },
+  { href: '/dashboard/reportes/corte', titulo: 'Corte mensual por sucursal', publico: 'Dirección', icono: BarChart3, listo: true,
+    texto: 'Ingresos por origen y método de pago de cada sucursal, contra el periodo anterior.' },
+  { href: '/dashboard/reportes/planes', titulo: 'Membresías y paquetes vendidos', publico: 'Dirección', icono: CreditCard, listo: true,
+    texto: 'Qué se vendió, cuántos, a qué precio, con qué promoción y por qué canal.' },
+  { href: '/dashboard/reportes/galley', titulo: 'Ventas The Galley', publico: 'Contador', icono: Coffee, listo: true,
+    texto: 'Por ticket y por producto: piezas, venta, costo de insumos y margen.' },
+  { href: '/dashboard/reportes/clientes', titulo: 'Movimiento de clientes', publico: 'Gerencia', icono: Users, listo: true,
+    texto: 'Altas, renovaciones, bajas y vencimientos del periodo, con nombre, plan y fecha.' },
+  { href: '/dashboard/reportes/fallidos', titulo: 'Pagos fallidos y por cobrar', publico: 'Gerencia', icono: AlertCircle, listo: true,
+    texto: 'Quién debe, cuánto, desde cuándo y cuántos intentos de cobro lleva.' },
+  { href: '/dashboard/reportes/clases', titulo: 'Clases y ocupación', publico: 'Gerencia', icono: CalendarDays, listo: true,
+    texto: 'Por clase, coach y room: clases dadas, asistentes, ocupación y no-shows.' },
+  { href: '/dashboard/reportes/plataformas', titulo: 'Visitas Wellhub y TotalPass', publico: 'Contador', icono: Smartphone, listo: true,
+    texto: 'Visitas por plataforma, cliente y fecha, para cuadrar contra lo que pagan.' },
+  { href: '/dashboard/reportes/nomina', titulo: 'Nómina de coaches', publico: 'Dirección', icono: Lock, listo: true, soloDireccion: true,
+    texto: 'Lo que se paga a cada coach por clase: pago, bonos, total y clases sin checar.' },
+]
 
 export default function ReportesPage() {
-  const [sucursales,  setSucursales]  = useState<any[]>([])
-  const [periodos,    setPeriodos]    = useState<any[]>([])
-  const [nominas,     setNominas]     = useState<any[]>([])
-  const [clases,      setClases]      = useState<any[]>([])
-  const [loading,     setLoading]     = useState(true)
-  const [periodoId,   setPeriodoId]   = useState<string>('')
-
-  const fetchData = async () => {
-    setLoading(true)
-    const [
-      { data: sucs },
-      { data: pers },
-    ] = await Promise.all([
-      supabase.from('sucursales').select('id, nombre, color').eq('estatus', 'Activa').order('nombre'),
-      supabase.from('nomina_periodos').select('*').order('fecha_inicio', { ascending: false }),
-    ])
-
-    if (sucs)  setSucursales(sucs)
-    if (pers)  {
-      setPeriodos(pers)
-      if (!periodoId && pers.length > 0) setPeriodoId(pers[0].id)
-    }
-    setLoading(false)
-  }
-
-  const fetchNominas = async () => {
-    if (!periodoId) return
-    const { data } = await supabase
-      .from('nomina_empleados')
-      .select('*, staff(nombre, primer_apellido, tipo, nivel, sueldo_fijo, tarifa_hora)')
-      .eq('periodo_id', periodoId)
-    if (data) setNominas(data)
-
-    // Clases del período
-    const periodo = periodos.find(p => p.id === periodoId)
-    if (periodo) {
-      const { data: cls } = await supabase
-        .from('clases')
-        .select('id, sucursal_id, coach_id')
-        .gte('horario', periodo.fecha_inicio)
-        .lte('horario', periodo.fecha_fin)
-      if (cls) setClases(cls)
-    }
-  }
-
-  useEffect(() => { fetchData() }, [])
-  useEffect(() => { fetchNominas() }, [periodoId])
-
-  // Métricas globales
-  const nominaTotal    = nominas.reduce((acc, n) => acc + (n.total || 0), 0)
-  const horasTotales   = nominas.reduce((acc, n) => acc + (n.horas || 0), 0)
-  const totalEmpleados = nominas.length
-  const costoPorClase  = clases.length > 0 ? Math.round(nominaTotal / clases.length) : 0
-
-  // Datos por sucursal
-  const dataSucursal = (sucursalId: string) => {
-    const nominasSuc = nominas.filter(n => n.sucursal_id === sucursalId)
-    const clasesSuc  = clases.filter(c => c.sucursal_id === sucursalId)
-    return {
-      nomina:    nominasSuc.reduce((acc, n) => acc + (n.total || 0), 0),
-      horas:     nominasSuc.reduce((acc, n) => acc + (n.horas || 0), 0),
-      clases:    clasesSuc.length,
-      empleados: nominasSuc.length,
-    }
-  }
-
-  // Datos para gráfica — últimos 6 meses
-  const graficaData = periodos.slice(0, 6).reverse().map(p => ({
-    mes:   p.nombre.replace(' Q1','').replace(' Q2',''),
-    total: 0, // placeholder hasta tener datos históricos
-  }))
-
-  // Exportar Excel
-  const handleExportarExcel = () => {
-    const rows = nominas.map(n => ({
-      'Empleado':   `${n.staff?.nombre} ${n.staff?.primer_apellido}`,
-      'Tipo':       n.staff?.tipo,
-      'Nivel':      n.staff?.nivel || '—',
-      'Horas':      n.horas,
-      'Pago base':  n.pago_base,
-      'Total':      n.total,
-      'Estatus':    n.estatus,
-    }))
-    const ws = XLSX.utils.json_to_sheet(rows)
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, 'Nómina')
-    const periodo = periodos.find(p => p.id === periodoId)
-    XLSX.writeFile(wb, `nomina-${periodo?.nombre || 'reporte'}.xlsx`)
-  }
-
-  // Generar PDF
-  const handleGenerarPDF = () => {
-    const doc      = new jsPDF()
-    const periodo  = periodos.find(p => p.id === periodoId)
-    doc.setFontSize(16)
-    doc.text(`Reporte de nómina — ${periodo?.nombre || ''}`, 14, 20)
-    doc.setFontSize(10)
-    doc.text(`Nómina total: $${nominaTotal.toLocaleString()}`, 14, 30)
-    doc.text(`Total empleados: ${totalEmpleados}`, 14, 37)
-    doc.text(`Horas totales: ${horasTotales}h`, 14, 44)
-
-    autoTable(doc, {
-      startY: 55,
-      head: [['Empleado', 'Tipo', 'Horas', 'Pago base', 'Total', 'Estatus']],
-      body: nominas.map(n => [
-        `${n.staff?.nombre} ${n.staff?.primer_apellido}`,
-        n.staff?.tipo || '—',
-        n.horas || 0,
-        `$${(n.pago_base || 0).toLocaleString()}`,
-        `$${(n.total || 0).toLocaleString()}`,
-        n.estatus,
-      ]),
-      styles:     { fontSize: 9 },
-      headStyles: { fillColor: [23, 27, 36] },
-    })
-
-    doc.save(`nomina-${periodo?.nombre || 'reporte'}.pdf`)
-  }
-
-  if (loading) return (
-    <div className="flex items-center justify-center h-64 text-gray-400 gap-2">
-      <RefreshCw size={16} className="animate-spin" /> Cargando reportes...
-    </div>
-  )
-
-  const periodoActual = periodos.find(p => p.id === periodoId)
+  const { staff } = useAuth()
+  const [publico, setPublico] = useState<Publico | null>(null)
+  const esDireccion = staff?.rol === 'direccion'
+  const visibles = REPORTES.filter(r => (!r.soloDireccion || esDireccion) && (!publico || r.publico === publico))
 
   return (
-    <div className="space-y-5">
-
-      {/* Header */}
-      <div className="flex items-start justify-between">
+    <div className="mx-auto max-w-[1180px] space-y-6">
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black text-gray-900">Reporte de nómina</h1>
-          <p className="text-gray-400 text-sm mt-0.5">
-            {periodoActual?.nombre} · Cierre quincenal del{' '}
-            {periodoActual?.fecha_fin
-              ? new Date(periodoActual.fecha_fin).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit' })
-              : ''}
-          </p>
+          <h1 className="text-[28px] font-black tracking-tight text-gray-900">Reportes</h1>
+          <p className="mt-1 text-sm text-gray-500">Elige un reporte, el periodo y la sucursal. Se descarga en Excel o CSV.</p>
         </div>
-        <div className="flex items-center gap-2">
-          {/* Selector período */}
-          <select
-            value={periodoId}
-            onChange={e => setPeriodoId(e.target.value)}
-            className="border border-gray-200 rounded-xl px-3 py-2 text-sm font-bold text-gray-700 bg-white outline-none focus:border-gray-400 appearance-none cursor-pointer">
-            {periodos.map(p => (
-              <option key={p.id} value={p.id}>{p.nombre}</option>
-            ))}
-          </select>
-
-          <button onClick={handleExportarExcel}
-            className="flex items-center gap-2 border border-gray-200 bg-white text-gray-700 font-bold text-sm px-4 py-2.5 rounded-xl hover:bg-gray-50 transition">
-            📊 Exportar excel
-          </button>
-
-          <button onClick={handleGenerarPDF}
-            className="flex items-center gap-2 font-bold text-sm px-4 py-2.5 rounded-xl text-white transition"
-            style={{ backgroundColor: '#171B24' }}>
-            📄 Generar pdf
-          </button>
+        <div className="flex flex-wrap gap-1.5">
+          {([null, 'Dirección', 'Contador', 'Gerencia'] as (Publico | null)[]).map(p => (
+            <button key={p || 'todos'} onClick={() => setPublico(p)}
+              className={`relative rounded-full border px-3.5 py-2 text-[13px] font-bold transition-colors ${publico === p ? 'border-transparent text-white' : 'border-gray-200 bg-white text-gray-600 hover:border-gray-400'}`}>
+              {publico === p && <motion.span layoutId="reportes-publico" className="absolute inset-0 rounded-full" style={{ background: NEGRO }}
+                transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
+              <span className="relative">{p || `Todos · ${REPORTES.filter(r => !r.soloDireccion || esDireccion).length}`}</span>
+            </button>
+          ))}
         </div>
-      </div>
+      </motion.div>
 
-      {/* Métricas */}
-      <ReportesMetricas
-        nominaTotal={nominaTotal}
-        horasTotales={horasTotales}
-        costoPorClase={costoPorClase}
-        totalEmpleados={totalEmpleados}
-      />
-
-      {/* Grid sucursales */}
-      <div className="grid grid-cols-2 gap-4">
-        {sucursales.map(s => {
-          const data = dataSucursal(s.id)
+      <motion.div layout className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <AnimatePresence mode="popLayout">
+        {visibles.map((r, i) => {
+          const contenido = (
+            <>
+              <div className="flex items-center justify-between">
+                <span className="grid h-10 w-10 place-items-center rounded-xl bg-gray-100 transition-colors group-hover:bg-[#171B24]">
+                  <r.icono size={20} className="text-gray-900 transition-colors group-hover:text-white" />
+                </span>
+                <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${COLOR[r.publico]}`}>{r.soloDireccion ? 'Solo Dirección' : r.publico}</span>
+              </div>
+              <h2 className="mt-1 text-[17px] font-extrabold text-gray-900">{r.titulo}</h2>
+              <p className="text-[13px] leading-relaxed text-gray-500">{r.texto}</p>
+              <span className={`mt-auto flex items-center gap-1 pt-1 text-[13px] font-bold ${r.listo ? 'text-gray-900' : 'text-gray-400'}`}>
+                {r.listo ? <>Abrir reporte <span className="transition-transform group-hover:translate-x-1">→</span></> : 'Próximamente'}
+              </span>
+            </>
+          )
+          const clases = 'flex h-full min-h-[190px] flex-col gap-2.5 rounded-[20px] border-[1.5px] bg-white p-5 transition-colors'
           return (
-            <ReportesSucursalCard
-              key={s.id}
-              sucursal={s}
-              periodo={periodoId}
-              nomina={data.nomina}
-              horas={data.horas}
-              clases={data.clases}
-              empleados={data.empleados}
-            />
+            <motion.div key={r.titulo} layout initial={{ opacity: 0, y: 14, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1], delay: i * 0.04 }}
+              whileHover={{ y: -4 }} whileTap={{ scale: 0.98 }}>
+              {r.listo
+                ? <Link href={r.href} prefetch={false} className={`${clases} group border-gray-200 hover:border-gray-900 hover:shadow-[0_18px_40px_-24px_rgba(17,24,39,.45)]`}>{contenido}</Link>
+                : <div className={`${clases} border-gray-200 opacity-70`}>{contenido}</div>}
+            </motion.div>
           )
         })}
-      </div>
+        </AnimatePresence>
+      </motion.div>
 
-      {/* Gráfica */}
-      <ReportesGrafica data={graficaData} />
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: 0.4 }}
+        className="flex flex-wrap items-center gap-4 rounded-[20px] p-5 text-white" style={{ background: NEGRO }}>
+        <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/10"><Sparkles size={20} /></span>
+        <div className="min-w-[240px] flex-1">
+          <p className="text-[15px] font-extrabold">Resumen del mes con IA · próximamente</p>
+          <p className="mt-0.5 text-[13px] text-white/65">Una página para Dirección con lo que subió, lo que bajó y qué revisar, con el Excel adjunto.</p>
+        </div>
+      </motion.div>
     </div>
   )
 }

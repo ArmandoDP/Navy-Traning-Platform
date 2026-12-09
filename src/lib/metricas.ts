@@ -2,9 +2,17 @@
 // Todos los números salen del backend (metricas.sql): aquí NO se calcula nada, solo se muestra.
 import { backend } from '@/lib/backend'
 
-export type Periodo = 'hoy' | '7d' | '30d' | 'mes' | 'mes_anterior' | '3m' | 'anio'
+// Un periodo de los botones, o fechas a mano: 'r:2026-11-01:2026-11-30'
+export type PeriodoFijo = 'hoy' | '7d' | '30d' | 'mes' | 'mes_anterior' | '3m' | 'anio'
+export type Periodo = PeriodoFijo | `r:${string}`
 
-export const PERIODOS: { v: Periodo; l: string }[] = [
+export const esRango = (p: Periodo) => p.startsWith('r:')
+export const aRango = (desde: string, hasta: string): Periodo => `r:${desde}:${hasta}`
+export const deRango = (p: Periodo) => { const [, desde = '', hasta = ''] = p.split(':'); return { desde, hasta } }
+/** Lo que se manda al backend: ?periodo=mes  o  ?desde=…&hasta=… */
+const periodoQs = (p: Periodo): Record<string, string> => esRango(p) ? deRango(p) : { periodo: p }
+
+export const PERIODOS: { v: PeriodoFijo; l: string }[] = [
   { v: 'hoy', l: 'Hoy' },
   { v: '7d', l: '7 días' },
   { v: '30d', l: '30 días' },
@@ -125,20 +133,21 @@ const qs = (o: Record<string, string | null | undefined>) =>
   new URLSearchParams(Object.entries(o).filter(([, v]) => v != null && v !== '') as [string, string][]).toString()
 
 export const pedirDashboard = (periodo: Periodo, sucursalId: string | null, fresco = false) =>
-  backend<Dashboard>(`/metricas/dashboard?${qs({ periodo, sucursal_id: sucursalId, fresco: fresco ? 'true' : null })}`)
+  backend<Dashboard>(`/metricas/dashboard?${qs({ ...periodoQs(periodo), sucursal_id: sucursalId, fresco: fresco ? 'true' : null })}`)
 
 export const pedirCrecimiento = (periodo: Periodo, sucursalId: string | null, fresco = false) =>
-  backend<Crecimiento>(`/metricas/crecimiento?${qs({ periodo, sucursal_id: sucursalId, fresco: fresco ? 'true' : null })}`)
+  backend<Crecimiento>(`/metricas/crecimiento?${qs({ ...periodoQs(periodo), sucursal_id: sucursalId, fresco: fresco ? 'true' : null })}`)
 
 export const pedirOperacion = (periodo: Periodo, sucursalId: string | null, fresco = false) =>
-  backend<Operacion>(`/metricas/operacion?${qs({ periodo, sucursal_id: sucursalId, fresco: fresco ? 'true' : null })}`)
+  backend<Operacion>(`/metricas/operacion?${qs({ ...periodoQs(periodo), sucursal_id: sucursalId, fresco: fresco ? 'true' : null })}`)
 
 export const pedirFinanzas = (periodo: Periodo, sucursalId: string | null, fresco = false) =>
-  backend<Finanzas>(`/metricas/finanzas?${qs({ periodo, sucursal_id: sucursalId, fresco: fresco ? 'true' : null })}`)
+  backend<Finanzas>(`/metricas/finanzas?${qs({ ...periodoQs(periodo), sucursal_id: sucursalId, fresco: fresco ? 'true' : null })}`)
 
 export const pedirDetalle = (p: PedidoDetalle, periodo: Periodo, sucursalId: string | null) =>
   backend<{ titulo: string; total: number; filas: any[]; desde: string; hasta: string }>(
-    `/metricas/detalle/${p.lista}?${qs({ periodo, sucursal_id: sucursalId, extra: p.extra, desde: p.desde, hasta: p.hasta })}`)
+    `/metricas/detalle/${p.lista}?${qs({ ...periodoQs(periodo), sucursal_id: sucursalId, extra: p.extra,
+                                       ...(p.desde && p.hasta ? { desde: p.desde, hasta: p.hasta } : {}) })}`)
 
 // ── Formatos ─────────────────────────────────────────────────────────────────────────────────
 const TZ = 'America/Mexico_City'

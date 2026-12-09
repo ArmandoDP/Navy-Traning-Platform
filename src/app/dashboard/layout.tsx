@@ -38,7 +38,7 @@ const NAV: NavGrupo[] = [
     { href: '/dashboard/sucursales',     label: 'Sucursales',     icon: MapPin          },
   ]},
   { titulo: 'Análisis', items: [
-    { href: '/dashboard/finanzas',       label: 'Finanzas',       icon: DollarSign      },
+    // { href: '/dashboard/finanzas',       label: 'Finanzas',       icon: DollarSign      },
     { href: '/dashboard/reportes',       label: 'Reportes',       icon: BarChart2       },
     { href: '/dashboard/alertas',        label: 'Alertas',        icon: Bell            },
     { href: '/dashboard/actividad',      label: 'Actividad',      icon: History         },

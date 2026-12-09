@@ -4,10 +4,10 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { RefreshCw, MapPin, AlertTriangle } from 'lucide-react'
+import { RefreshCw, MapPin, AlertTriangle, CalendarDays } from 'lucide-react'
 import { useSucursal } from '@/context/SucursalContext'
 import { NEGRO } from '@/components/metricas/ui'
-import { Periodo, PERIODOS, NINGUNA, rango, hace } from '@/lib/metricas'
+import { Periodo, PERIODOS, NINGUNA, rango, hace, esRango, aRango, deRango } from '@/lib/metricas'
 
 const CLAVE_PERIODO = 'navy_dashboard_periodo'   // el mismo periodo en las 4 pantallas
 
@@ -55,7 +55,8 @@ export function useTablero<T extends { generado: string }>(pedir: (p: Periodo, s
   useEffect(() => {
     try { const p = localStorage.getItem(CLAVE_PERIODO) as Periodo | null; if (p && PERIODOS.some(x => x.v === p)) setPeriodo(p) } catch {}
   }, [])
-  const elegirPeriodo = (p: Periodo) => { setPeriodo(p); try { localStorage.setItem(CLAVE_PERIODO, p) } catch {} }
+  // Las fechas a mano no se recuerdan (al volver otro día ya no tendrían sentido): solo los botones
+  const elegirPeriodo = (p: Periodo) => { setPeriodo(p); if (!esRango(p)) try { localStorage.setItem(CLAVE_PERIODO, p) } catch {} }
 
   const cargar = useCallback(async (fresco = false) => {
     if (cargandoSuc || sucursalId === NINGUNA) return
@@ -111,7 +112,74 @@ export function Encabezado({ titulo, fechas, generado, cargando, periodo, elegir
             {p.l}
           </button>
         ))}
+        <SelectorFechas periodo={periodo} elegirPeriodo={elegirPeriodo} />
       </div>
+    </div>
+  )
+}
+
+// "De tal fecha a tal fecha": abre un recuadro con dos fechas y Aplicar
+const hoyMx = () => new Date(Date.now() - 6 * 3600 * 1000).toISOString().slice(0, 10)
+
+function SelectorFechas({ periodo, elegirPeriodo }: { periodo: Periodo; elegirPeriodo: (p: Periodo) => void }) {
+  const activo = esRango(periodo)
+  const [abierto, setAbierto] = useState(false)
+  const [desde, setDesde] = useState('')
+  const [hasta, setHasta] = useState('')
+  const caja = useRef<HTMLDivElement>(null)
+
+  // Al abrir: las fechas que ya estaban, o el mes en curso
+  const abrir = () => {
+    const r = activo ? deRango(periodo) : { desde: `${hoyMx().slice(0, 8)}01`, hasta: hoyMx() }
+    setDesde(r.desde); setHasta(r.hasta); setAbierto(a => !a)
+  }
+  useEffect(() => {
+    if (!abierto) return
+    const fuera = (e: MouseEvent) => { if (caja.current && !caja.current.contains(e.target as Node)) setAbierto(false) }
+    document.addEventListener('mousedown', fuera)
+    return () => document.removeEventListener('mousedown', fuera)
+  }, [abierto])
+
+  const dias = desde && hasta ? Math.round((Date.parse(hasta) - Date.parse(desde)) / 86400000) + 1 : 0
+  const problema = !desde || !hasta ? 'Elige las dos fechas'
+    : hasta < desde ? 'La fecha final es antes de la inicial'
+    : dias > 732 ? 'Máximo 2 años'
+    : hasta > hoyMx() ? 'La fecha final no puede ser después de hoy' : ''
+
+  const aplicar = () => { if (problema) return; elegirPeriodo(aRango(desde, hasta)); setAbierto(false) }
+  const r = activo ? deRango(periodo) : null
+
+  return (
+    <div ref={caja} className="relative">
+      <button onClick={abrir}
+        className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${activo ? 'bg-[#171B24] text-white' : 'text-gray-500 hover:text-gray-900'}`}>
+        <CalendarDays size={13} /> {r ? rango(r.desde, r.hasta) : 'Fechas'}
+      </button>
+      {abierto && (
+        <div className="absolute right-0 top-full z-30 mt-2 w-[290px] rounded-2xl border border-gray-200 bg-white p-4 shadow-xl">
+          <p className="text-sm font-black text-gray-900">De tal fecha a tal fecha</p>
+          <p className="mt-0.5 text-[11.5px] text-gray-500">Se compara contra el mismo número de días justo antes.</p>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <label className="text-[11px] font-bold text-gray-500">Desde
+              <input type="date" value={desde} max={hoyMx()} onChange={e => setDesde(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-gray-200 px-2 py-1.5 text-xs font-medium text-gray-800 outline-none focus:border-gray-900" />
+            </label>
+            <label className="text-[11px] font-bold text-gray-500">Hasta
+              <input type="date" value={hasta} max={hoyMx()} onChange={e => setHasta(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && aplicar()}
+                className="mt-1 w-full rounded-xl border border-gray-200 px-2 py-1.5 text-xs font-medium text-gray-800 outline-none focus:border-gray-900" />
+            </label>
+          </div>
+          <p className={`mt-2 h-4 text-[11.5px] ${problema ? 'text-rose-600' : 'text-gray-500'}`}>
+            {problema || `${dias} ${dias === 1 ? 'día' : 'días'}`}
+          </p>
+          <div className="mt-2 flex gap-2">
+            <button onClick={() => setAbierto(false)} className="flex-1 rounded-xl border border-gray-200 py-2 text-xs font-bold text-gray-600 hover:bg-gray-50">Cancelar</button>
+            <button onClick={aplicar} disabled={!!problema}
+              className="flex-1 rounded-xl bg-[#171B24] py-2 text-xs font-bold text-white transition hover:brightness-125 disabled:opacity-40">Aplicar</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

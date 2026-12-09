@@ -3,10 +3,17 @@
 // Checador de staff: la pantalla que se queda abierta en la compu de la sucursal.
 // QR de un solo uso (cambia solo) + tablero del día. Escanear = registrado: ya no hay que confirmar a nadie.
 // Todo cabe en la ventana: las listas se desplazan por dentro.
+//
+// Velocidad: la pantalla ya no espera a nada para aparecer.
+//  - Tus sucursales se recuerdan: el checador se dibuja al instante y se verifica en segundo plano.
+//  - El QR y el tablero se piden al mismo tiempo, en cuanto se abre.
+//  - El último tablero de cada sucursal se recuerda (y se precargan las demás sucursales): al cambiar
+//    de sucursal se ve al instante y se pone al día en segundo plano.
+//  - Un QR que todavía sirve se reutiliza al regresar a esa sucursal.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { RefreshCw } from 'lucide-react'
 import { useSucursal } from '@/context/SucursalContext'
+import { useAuth } from '@/context/AuthContext'
 import { backend, SesionRequerida } from '@/lib/backend'
 import TarjetaQR, { QR } from '@/components/checador/frontdesk/TarjetaQR'
 import Alertas from '@/components/checador/frontdesk/Alertas'
@@ -19,29 +26,57 @@ import { MOTIVOS_SISTEMA, TZ } from '@/components/checador/frontdesk/util'
 // Alto de la ventana menos la barra superior del CRM (56 px) y el padding del contenido (2 × 24 px)
 const ALTO = 'xl:h-[calc(100dvh-104px)]'
 
+// ── Memoria (dura mientras el CRM esté abierto; el tablero también se guarda en el navegador por día) ──
+const hoyMx = () => new Date(Date.now() - 6 * 3600 * 1000).toISOString().slice(0, 10)
+const memTablero = new Map<string, any>()
+const memQr = new Map<string, QR>()
+const memMarca = new Map<string, string>()   // último movimiento visto por sucursal (si cambió, el QR guardado ya no sirve)
+const claveTablero = (suc: string) => `navy_checador_tablero_${suc}`
+function tableroGuardado(suc: string) {
+  if (memTablero.has(suc)) return memTablero.get(suc)
+  try {
+    const c = JSON.parse(localStorage.getItem(claveTablero(suc)) || 'null')
+    if (c?.dia === hoyMx()) { memTablero.set(suc, c.datos); return c.datos }      // solo si es de hoy
+  } catch {}
+  return null
+}
+function guardarTablero(suc: string, datos: any) {
+  memTablero.set(suc, datos)
+  try { localStorage.setItem(claveTablero(suc), JSON.stringify({ dia: hoyMx(), datos })) } catch {}
+}
+const pedirTablero = (suc: string) => backend(`/checador/tablero?sucursal_id=${suc}`).then(d => { guardarTablero(suc, d); return d })
+
 export default function ChecadorPage() {
   const { sucursalId, sucursalActiva } = useSucursal()
-  const [permitido, setPermitido] = useState<boolean | null>(null)
+  const { staff } = useAuth()
+  const clave = staff ? `navy_checador_sucursales_${staff.id}` : null
+  // null = todavía no sabemos; mientras, se confía en lo que se guardó la última vez
+  const [misSucursales, setMisSucursales] = useState<string[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [misSucursales, setMisSucursales] = useState<string[]>([])
-  const [, setOperador] = useState('')
 
   useEffect(() => {
+    if (!clave) return
+    try { const c = JSON.parse(localStorage.getItem(clave) || 'null'); if (Array.isArray(c)) setMisSucursales(c) } catch {}
     backend('/checador/sucursales')
-      .then(r => { setMisSucursales((r.sucursales || []).map((s: any) => s.id)); setOperador(r.operador || ''); setPermitido(true) })
-      .catch(e => {
-        setPermitido(false)
-        setError(e instanceof SesionRequerida ? 'Tu sesión venció. Vuelve a iniciar sesión.' : e.message)
+      .then(r => {
+        const ids = (r.sucursales || []).map((s: any) => s.id)
+        setMisSucursales(ids); setError(null)
+        try { localStorage.setItem(clave, JSON.stringify(ids)) } catch {}
+        // Las demás sucursales se precargan en silencio: cambiar arriba se ve al instante
+        ids.filter((id: string) => id !== sucursalId && !memTablero.has(id)).forEach((id: string) => pedirTablero(id).catch(() => {}))
       })
-  }, [])
+      .catch(e => {
+        setError(e instanceof SesionRequerida ? 'Tu sesión venció. Vuelve a iniciar sesión.' : e.message)
+        setMisSucursales([])
+        try { localStorage.removeItem(clave) } catch {}
+      })
+  }, [clave]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (permitido === null) return (
-    <div className="flex h-64 items-center justify-center gap-2 text-gray-400"><RefreshCw size={16} className="animate-spin" /> Cargando checador…</div>
-  )
-  if (permitido === false) return <Aviso titulo="Checador de staff" texto={error || ''} />
+  if (error) return <Aviso titulo="Checador de staff" texto={error} />
   if (!sucursalId) return <Aviso titulo="Elige la sucursal de esta computadora" texto="Usa el selector de sucursal de arriba. El QR que se muestre solo sirve para esa sucursal." />
-  if (!misSucursales.includes(sucursalId)) return <Aviso titulo={`No tienes acceso al checador de ${sucursalActiva?.nombre || 'esta sucursal'}`} texto="Elige una de tus sucursales en el selector de arriba." />
+  if (misSucursales && !misSucursales.includes(sucursalId)) return <Aviso titulo={`No tienes acceso al checador de ${sucursalActiva?.nombre || 'esta sucursal'}`} texto="Elige una de tus sucursales en el selector de arriba." />
 
+  // Aunque todavía se esté verificando: el backend valida cada QR y cada tablero, así que se dibuja ya
   return <Tablero key={sucursalId} sucursalId={sucursalId} nombre={sucursalActiva?.nombre || ''} />
 }
 
@@ -60,11 +95,15 @@ function Aviso({ titulo, texto }: { titulo: string; texto: string }) {
 // ══════════════════════════════════════════════════════════════════════════════
 
 function Tablero({ sucursalId, nombre }: { sucursalId: string; nombre: string }) {
-  const [qr, setQr] = useState<QR | null>(null)
-  const [tab, setTab] = useState<any>(null)
+  // Arranca con lo que ya se tenía: un QR de esta sucursal que todavía sirve y el último tablero
+  const [qr, setQr] = useState<QR | null>(() => {
+    const q = memQr.get(sucursalId)
+    return q && q.expira - Date.now() > 4000 ? q : null
+  })
+  const [tab, setTab] = useState<any>(() => tableroGuardado(sucursalId))
   const [ahora, setAhora] = useState(Date.now())
   const [aviso, setAviso] = useState<string | null>(null)
-  const marca = useRef<string | null>(null)
+  const marca = useRef<string | null>(memMarca.get(sucursalId) ?? null)
   const timerQr = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // QR de un solo uso: se renueva antes de vencer, y al instante cuando alguien lo usa.
@@ -74,7 +113,11 @@ function Tablero({ sucursalId, nombre }: { sucursalId: string; nombre: string })
     if (timerQr.current) clearTimeout(timerQr.current)
     try {
       const r = await backend('/checador/qr', { body: { sucursal_id: sucursalId } })
-      setQr(q => ({ url: r.url, vida: r.vida_seg, expira: Date.now() + r.vida_seg * 1000, n: (q?.n || 0) + 1 }))
+      setQr(q => {
+        const nuevo = { url: r.url, vida: r.vida_seg, expira: Date.now() + r.vida_seg * 1000, n: (q?.n || 0) + 1 }
+        memQr.set(sucursalId, nuevo)
+        return nuevo
+      })
       timerQr.current = setTimeout(nuevoQr, Math.max(3, r.vida_seg - 2) * 1000)
     } catch (e: any) {
       // Si falla (sesión vencida, sin internet), se dice en pantalla y se reintenta solo
@@ -84,20 +127,28 @@ function Tablero({ sucursalId, nombre }: { sucursalId: string; nombre: string })
   }, [sucursalId])
 
   const cargarTablero = useCallback(async () => {
-    try { setTab(await backend(`/checador/tablero?sucursal_id=${sucursalId}`)) } catch {}
+    try { setTab(await pedirTablero(sucursalId)) } catch {}
   }, [sucursalId])
 
-  useEffect(() => { nuevoQr(); return () => { if (timerQr.current) clearTimeout(timerQr.current) } }, [nuevoQr])
+  // Si había un QR que todavía sirve, se usa y se programa el siguiente; si no, uno nuevo ya
+  useEffect(() => {
+    const q = memQr.get(sucursalId)
+    const resta = q ? q.expira - Date.now() : 0
+    if (q && resta > 4000) timerQr.current = setTimeout(nuevoQr, resta - 2000)
+    else nuevoQr()
+    return () => { if (timerQr.current) clearTimeout(timerQr.current) }
+  }, [nuevoQr, sucursalId])
 
   // Cada 4 s: ¿alguien checó? Si hubo un movimiento nuevo: QR nuevo y tablero al día.
   useEffect(() => {
     let vivo = true
     const revisar = async () => {
       try {
-        const d = await backend(`/checador/pendientes?sucursal_id=${sucursalId}`)
+        const d = await backend(`/checador/pendientes?sucursal_id=${sucursalId}&ligero=true`)
         if (!vivo) return
         if (marca.current !== null && d.ultimo_movimiento !== marca.current) { nuevoQr(); cargarTablero() }
         marca.current = d.ultimo_movimiento
+        memMarca.set(sucursalId, d.ultimo_movimiento)
       } catch {}
     }
     revisar(); cargarTablero()
