@@ -57,6 +57,13 @@ export default function ModalNuevaVenta({ carrito, total, sucursalId, onClose, o
   const totalFinal = carrito.reduce((t, i) => t + precioDe(i) * i.cantidad, 0)
   const ahorro = total - totalFinal
 
+  // Monto a cobrar: por defecto el total, pero se puede cambiar (descuento, cortesía, ajuste), igual que en membresías.
+  // null = sigue al total (se actualiza solo si cambia por una promoción al elegir cliente).
+  const [montoManual, setMontoManual] = useState<string | null>(null)
+  const montoCobro = montoManual === null ? totalFinal : Number(montoManual)
+  const montoValido = Number.isFinite(montoCobro) && montoCobro > 0
+  const montoEditado = montoManual !== null && montoValido && montoCobro !== totalFinal
+
   // Busca 300 ms después de dejar de teclear (antes, una consulta por cada letra)
   const timerBusqueda = useRef<ReturnType<typeof setTimeout> | null>(null)
   const buscarCliente = (q: string) => {
@@ -118,6 +125,7 @@ export default function ModalNuevaVenta({ carrito, total, sucursalId, onClose, o
 
   const handleCobrar = async () => {
     if (!sucursalId) { setError('Elige una sucursal antes de cobrar: toda venta de The Galley se guarda en una sucursal.'); return }
+    if (!montoValido) { setError('Escribe un monto a cobrar mayor a $0.'); return }
     if (metodoPago === 'terminal' && !numeroOperacion.trim()) { setError('Escribe el número de operación del ticket de la terminal.'); return }
     if (metodoPago === 'tarjeta' && (!clienteSel || !tarjeta)) return
     setProcesando(true); setError('')
@@ -126,7 +134,7 @@ export default function ModalNuevaVenta({ carrito, total, sucursalId, onClose, o
     const { data: venta, error: errVenta } = await supabase.from('ventas').insert({
       sucursal_id:      sucursalId,
       cliente_id:       clienteSel?.id || null,
-      total:            totalFinal,
+      total:            montoCobro,
       metodo_pago:      metodoPago,
       numero_operacion: numeroOperacion.trim() || null,
       estatus:          metodoPago === 'tarjeta' ? 'Pendiente' : 'Completada',
@@ -152,7 +160,7 @@ export default function ModalNuevaVenta({ carrito, total, sucursalId, onClose, o
     if (metodoPago === 'tarjeta') {
       try {
         await api('/stripe/cobrar-tarjeta', 'POST', {
-          cliente_id: clienteSel.id, monto: totalFinal, sucursal_id: sucursalId, venta_id: venta.id,
+          cliente_id: clienteSel.id, monto: montoCobro, sucursal_id: sucursalId, venta_id: venta.id,
           concepto: `The Galley · ${carrito.map(i => `${i.nombre} ×${i.cantidad}`).join(', ')}`.slice(0, 200),
         })
         await supabase.from('ventas').update({ estatus: 'Completada' }).eq('id', venta.id)
@@ -179,18 +187,18 @@ export default function ModalNuevaVenta({ carrito, total, sucursalId, onClose, o
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ventaId: venta.id, email: clienteSel.email, nombre: clienteSel.nombre_completo,
-          carrito: carrito.map(i => ({ ...i, precio_sucursal: precioDe(i) })), total: totalFinal, metodoPago, numeroOperacion, sucursalId,
+          carrito: carrito.map(i => ({ ...i, precio_sucursal: precioDe(i) })), total: montoCobro, metodoPago, numeroOperacion, sucursalId,
         }),
       }).catch(() => {})
     }
 
     logActividad({
       tipo:        'venta_galley',
-      descripcion: `${staff?.nombre} ${staff?.primer_apellido} registró venta de $${totalFinal} (${metodoPago === 'tarjeta' ? 'tarjeta guardada' : metodoPago})${clienteSel ? ` para "${clienteSel.nombre_completo}"` : ''}`,
+      descripcion: `${staff?.nombre} ${staff?.primer_apellido} registró venta de $${montoCobro}${montoEditado ? ` (total original $${totalFinal}, monto ajustado)` : ''} (${metodoPago === 'tarjeta' ? 'tarjeta guardada' : metodoPago})${clienteSel ? ` para "${clienteSel.nombre_completo}"` : ''}`,
       tabla:       'ventas',
       accion:      'INSERT',
       metadata:    {
-        venta_id: venta.id, total: totalFinal, ahorro, metodo: metodoPago, cliente_id: clienteSel?.id || null,
+        venta_id: venta.id, total: montoCobro, total_original: totalFinal, monto_ajustado: montoEditado, ahorro, metodo: metodoPago, cliente_id: clienteSel?.id || null,
         productos: carrito.map(i => ({ nombre: i.nombre, cantidad: i.cantidad })),
       },
       sucursal_id: sucursalId,
@@ -233,6 +241,25 @@ export default function ModalNuevaVenta({ carrito, total, sucursalId, onClose, o
               <span className="text-xl font-black text-gray-900">${totalFinal.toLocaleString('es-MX')}</span>
             </div>
             {ahorro > 0 && <p className="text-xs text-emerald-700 text-right font-bold">Ahorra ${ahorro.toLocaleString('es-MX')} con promoción</p>}
+          </div>
+
+          {/* Monto a cobrar (editable) */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-black text-gray-500 uppercase tracking-wide">Monto a cobrar</p>
+              {montoManual !== null && (
+                <button onClick={() => setMontoManual(null)} className="text-[11px] font-bold text-indigo-600 hover:underline">
+                  Volver a ${totalFinal.toLocaleString('es-MX')}
+                </button>
+              )}
+            </div>
+            <div className={`flex items-center gap-2 border rounded-xl px-4 py-2.5 ${montoValido ? 'border-gray-200 focus-within:border-gray-400' : 'border-red-300 bg-red-50/40'}`}>
+              <span className="text-gray-400 font-bold">$</span>
+              <input type="number" inputMode="decimal" min="0" step="any" value={montoManual ?? String(totalFinal)}
+                onChange={e => { setMontoManual(e.target.value); setError('') }}
+                className="flex-1 outline-none text-sm font-bold text-gray-900 bg-transparent" />
+            </div>
+            {montoEditado && <p className="text-[11px] text-amber-700">El monto es distinto al total de la orden (${totalFinal.toLocaleString('es-MX')}); se registra lo que escribas.</p>}
           </div>
 
           {/* Cliente */}
@@ -311,12 +338,12 @@ export default function ModalNuevaVenta({ carrito, total, sucursalId, onClose, o
 
         <div className="px-6 py-4 border-t border-gray-100">
           <button onClick={handleCobrar}
-            disabled={procesando || (metodoPago === 'terminal' && !numeroOperacion.trim()) || (metodoPago === 'tarjeta' && !tarjeta)}
+            disabled={procesando || !montoValido || (metodoPago === 'terminal' && !numeroOperacion.trim()) || (metodoPago === 'tarjeta' && !tarjeta)}
             className="w-full py-3.5 rounded-xl text-sm font-black text-white disabled:opacity-40 transition" style={{ backgroundColor: '#171B24' }}>
             {procesando ? 'Procesando...'
-              : metodoPago === 'tarjeta' ? `Cobrar $${totalFinal.toLocaleString('es-MX')} a su tarjeta`
+              : metodoPago === 'tarjeta' ? `Cobrar $${montoCobro.toLocaleString('es-MX')} a su tarjeta`
               : !numeroOperacion.trim() ? 'Escribe el número de operación'
-              : `Confirmar pago $${totalFinal.toLocaleString('es-MX')}`}
+              : `Confirmar pago $${montoCobro.toLocaleString('es-MX')}`}
           </button>
         </div>
       </div>
