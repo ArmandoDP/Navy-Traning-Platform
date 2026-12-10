@@ -68,12 +68,9 @@ const RUTA_A_MODULO: Record<string, Modulo> = {
   '/dashboard/configuracion':'configuracion',
 }
 
-// Checador de staff: lo abren Front Desk, gerentes y dirección (el backend lo vuelve a validar).
-function puedeVerChecador(staff: any, tipo: string | null): boolean {
-  if (!staff) return false
-  if (staff.rol === 'direccion' || staff.rol === 'gerente') return true
-  const t = (tipo || '').toLowerCase()
-  return t === 'front' || t === 'manager' || t === 'submanager' || t === 'admin'
+// Checador de staff: lo puede abrir cualquiera del staff, solo en sus sucursales (el backend lo vuelve a validar).
+function puedeVerChecador(staff: any, _tipo: string | null): boolean {
+  return !!staff
 }
 
 // Modal sin acceso
@@ -132,8 +129,11 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
     window.location.href = '/login'
   }
 
+  // Promociones: Dirección, gerentes y managers (cada manager solo maneja las de sus sucursales)
+  const veePromos = staff?.rol === 'direccion' || staff?.rol === 'gerente' ||
+    ['manager', 'submanager', 'admin'].includes((tipoStaff || '').toLowerCase())
   const visible = (item: NavItem) =>
-    (item.href !== '/dashboard/promociones' || staff?.rol === 'direccion') &&
+    (item.href !== '/dashboard/promociones' || veePromos) &&
     (item.href !== '/dashboard/checador' || puedeVerChecador(staff, tipoStaff))
 
   const iniciales = staff ? (staff.nombre[0] + (staff.primer_apellido?.[0] || '')).toUpperCase() : ''

@@ -2,6 +2,7 @@
 // Los números salen de la base (reporte_*.sql); aquí solo se muestran y se descargan.
 import * as XLSX from 'xlsx'
 import { backend } from '@/lib/backend'
+import { ColumnaExcel, descargarExcelNavy, KpiExcel, TipoDato } from '@/lib/excelNavy'
 
 const TZ = 'America/Mexico_City'
 
@@ -130,66 +131,75 @@ const COLUMNAS_TRANSACCIONES: Col[] = [
 
 const nombreArchivo = (base: string) => base.replace(/[\\/:*?"<>|]/g, '-')
 
-export function descargarTransacciones(r: ReporteTransacciones, filtros: FiltrosTransacciones, sucursalNombre: string, formato: 'xlsx' | 'csv') {
-  const nombre = nombreArchivo(`Transacciones - ${sucursalNombre} - ${r.periodo.desde} a ${r.periodo.hasta}`)
-  const detalle = hojaDe(r.filas, COLUMNAS_TRANSACCIONES)
+const csvDe = (nombre: string, filas: any[], cols: Col[]) => {
+  const csv = XLSX.utils.sheet_to_csv(hojaDe(filas, cols))
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' }))
+  a.download = `${nombre}.csv`
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
 
-  if (formato === 'csv') {
-    const csv = XLSX.utils.sheet_to_csv(detalle)
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' }))
-    a.download = `${nombre}.csv`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-    return
-  }
+const GLOSARIO_TRANSACCIONES: [string, string][] = [
+  ['Fecha y hora', 'Cuándo se hizo el cobro, en hora de la Ciudad de México.'],
+  ['Cliente', 'Quién pagó. "Sin cliente" = venta de The Galley a público general.'],
+  ['Concepto', 'Qué se cobró: el nombre del plan o paquete, o los productos de The Galley.'],
+  ['Origen', 'Membresía (se renueva cada periodo), Paquete (un número de clases) o The Galley (cafetería).'],
+  ['Método de pago', 'Cómo pagó: tarjeta (app o link), terminal de la sucursal, efectivo, transferencia, etc.'],
+  ['Estatus', 'Cobrado = el dinero sí entró. Fallido = la tarjeta no pasó (no entró dinero). Pendiente o Cancelado = no cuenta como ingreso.'],
+  ['Cobrado', 'Lo que pagó el cliente, antes de comisiones.'],
+  ['Comisión', 'Lo que se queda Stripe por cobrar con tarjeta. Si la columna "Comisión estimada" dice Sí, se calculó con su tarifa estándar (3.6% + $3, más IVA) porque Stripe no la mandó.'],
+  ['Neto', 'Lo que de verdad llega a la cuenta: Cobrado − Comisión. Si el cobro falló, el neto es $0.'],
+  ['Referencia', 'El número de Stripe o de la terminal, para buscar el cobro si hay una aclaración.'],
+  ['Cuenta Stripe', 'A qué cuenta de Stripe (sucursal) entró el dinero.'],
+]
+
+export async function descargarTransacciones(r: ReporteTransacciones, filtros: FiltrosTransacciones, sucursalNombre: string, formato: 'xlsx' | 'csv', generadoPor?: string) {
+  const nombre = nombreArchivo(`Transacciones - ${sucursalNombre} - ${r.periodo.desde} a ${r.periodo.hasta}`)
+  if (formato === 'csv') return csvDe(nombre, r.filas, COLUMNAS_TRANSACCIONES)
 
   const R = r.resumen
-  const filtrosTxt = [filtros.origen && `Origen: ${filtros.origen}`, filtros.metodo && `Método: ${filtros.metodo}`,
-                      filtros.estatus && `Estatus: ${filtros.estatus}`, filtros.q.trim() && `Búsqueda: ${filtros.q.trim()}`]
-                     .filter(Boolean).join(' · ') || 'Ninguno'
-  const grupo = (titulo: string, g: Grupo[], conNeto = false) => [
-    [], [titulo, 'Cobros', 'Monto', ...(conNeto ? ['Comisiones', 'Neto'] : [])],
-    ...g.map(x => [x.nombre, x.cobros, x.monto, ...(conNeto ? [x.comisiones ?? 0, x.neto ?? 0] : [])]),
+  const c = cambio(R.cobrado, R.ant_cobrado)
+  const cols: ColumnaExcel[] = [
+    { titulo: 'Fecha y hora', valor: f => f.fecha, tipo: 'fechahora', total: 'conteo' },
+    { titulo: 'Cliente', valor: f => f.cliente || 'Sin cliente', ancho: 26 },
+    { titulo: 'Correo', valor: f => f.email, ancho: 28 },
+    { titulo: 'Sucursal', valor: f => f.sucursal, ancho: 18 },
+    { titulo: 'Concepto', valor: f => f.concepto, ancho: 26 },
+    { titulo: 'Origen', valor: f => f.origen, ancho: 13 },
+    { titulo: 'Método de pago', valor: f => f.metodo, ancho: 15 },
+    { titulo: 'Estatus', valor: f => f.estatus, tipo: 'estatus', ancho: 12 },
+    { titulo: 'Cobrado', valor: f => f.monto, tipo: 'pesos', total: 'suma' },
+    { titulo: 'Comisión', valor: f => f.comision, tipo: 'pesos', total: 'suma', ancho: 12 },
+    { titulo: 'Comisión estimada', valor: f => f.comision_estimada ? 'Sí' : 'No', ancho: 11 },
+    { titulo: 'Neto', valor: f => f.neto, tipo: 'pesos', total: 'suma' },
+    { titulo: 'Motivo del fallo', valor: f => f.motivo, ancho: 24 },
+    { titulo: 'Folio', valor: f => f.folio, ancho: 12 },
+    { titulo: 'Referencia', valor: f => f.referencia, ancho: 30 },
+    { titulo: 'Cuenta Stripe', valor: f => f.cuenta_stripe, ancho: 16 },
   ]
-  const aoa: any[][] = [
-    ['Reporte de Transacciones · Navy Training Center'],
-    [],
-    ['Periodo', rangoTexto(r.periodo.desde, r.periodo.hasta)],
-    ['Sucursal', sucursalNombre],
-    ['Filtros', filtrosTxt],
-    ['Generado', new Date().toLocaleString('es-MX', { timeZone: TZ })],
-    [],
-    ['Cobros', R.cobros],
-    ['Cobrado', R.cobrado],
-    ['Comisiones', R.comisiones],
-    ['   de ellas estimadas', R.comisiones_estimadas],
-    ['Neto', R.neto],
-    ['Ticket promedio', R.ticket_promedio],
-    ['Cobros fallidos', r.fallidos.cobros],
-    ['Monto fallido', r.fallidos.monto],
-    ['Cobrado periodo anterior', R.ant_cobrado],
-    ...grupo('Por origen', r.por_origen),
-    ...grupo('Por método de pago', r.por_metodo),
-    ...grupo('Por sucursal', r.por_sucursal, true),
-    [],
-    ['Comisión estimada = cobros con tarjeta o link sin comisión guardada; se calcula con la tarifa estándar de Stripe México (3.6% + $3, más IVA).'],
-  ]
-  const resumen = XLSX.utils.aoa_to_sheet(aoa)
-  // Pesos en la columna de montos del resumen (todo número mayor a 100 que no sea un conteo)
-  const conteos = new Set(['Cobros', 'Cobros fallidos'])
-  aoa.forEach((fila, i) => fila.forEach((v, j) => {
-    if (typeof v !== 'number' || j === 0) return
-    const esConteo = conteos.has(String(fila[0])) || (j === 1 && aoa.some((h, k) => k < i && h[1] === 'Cobros' && h.length > 2))
-    const cel = resumen[XLSX.utils.encode_cell({ r: i, c: j })]
-    if (cel && !esConteo) cel.z = FORMATO_PESOS
-  }))
-  resumen['!cols'] = [{ wch: 28 }, { wch: 16 }, { wch: 16 }, { wch: 14 }, { wch: 16 }]
-
-  const libro = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(libro, resumen, 'Resumen')
-  XLSX.utils.book_append_sheet(libro, detalle, 'Detalle')
-  XLSX.writeFile(libro, `${nombre}.xlsx`)
+  const gr = (titulo: string, g: Grupo[]) => ({ titulo, formato: 'pesos' as const, columnaCuenta: 'Cobros',
+    items: g.map(x => ({ nombre: x.nombre, valor: x.monto, cuenta: x.cobros })) })
+  await descargarExcelNavy({
+    titulo: 'Reporte de Transacciones',
+    descripcion: 'Cada cobro del periodo: membresías, paquetes y ventas de The Galley, con su método de pago, la comisión de Stripe y lo que de verdad llega a la cuenta (neto).',
+    periodo: rangoTexto(r.periodo.desde, r.periodo.hasta), sucursal: sucursalNombre, generadoPor,
+    filtros: [filtros.origen && `Origen: ${filtros.origen}`, filtros.metodo && `Método: ${filtros.metodo}`,
+              filtros.estatus && `Estatus: ${filtros.estatus}`, filtros.q.trim() && `Búsqueda: "${filtros.q.trim()}"`].filter(Boolean).join(' · '),
+    glosario: GLOSARIO_TRANSACCIONES,
+    notas: [`Se compara contra ${rangoTexto(r.periodo.ant_desde, r.periodo.ant_hasta)} (los mismos días justo antes).`],
+    kpis: [
+      { titulo: 'Cobros', valor: R.cobros, formato: 'num', pie: 'cobros que sí entraron' },
+      { titulo: 'Cobrado', valor: R.cobrado, formato: 'pesos', pie: c == null ? 'sin periodo anterior' : `${c >= 0 ? '▲' : '▼'} ${Math.abs(c)}% vs periodo anterior`, positivo: c == null ? null : c >= 0 },
+      { titulo: 'Comisiones', valor: R.comisiones, formato: 'pesos', pie: R.cobrado ? `${(R.comisiones / R.cobrado * 100).toFixed(1)}% de lo cobrado` : '' },
+      { titulo: 'Neto', valor: R.neto, formato: 'pesos', pie: 'lo que llega a la cuenta', oscuro: true },
+      { titulo: 'Cobros fallidos', valor: r.fallidos.cobros, formato: 'num', pie: `${pesos(r.fallidos.monto)} que no entraron`, positivo: r.fallidos.cobros ? false : null },
+      { titulo: 'Ticket promedio', valor: R.ticket_promedio, formato: 'pesos', pie: 'por cobro' },
+    ],
+    grupos: [gr('Por origen', r.por_origen), gr('Por método de pago', r.por_metodo), gr('Por sucursal', r.por_sucursal)],
+    detalle: { columnas: cols, filas: r.filas },
+    archivo: nombre,
+  })
 }
 
 // ═══ Los demás reportes (mismo molde) ══════════════════════════════════════════════════════════
@@ -208,6 +218,8 @@ export interface FiltroCfg { campo: string; etiqueta: string; opciones?: { v: st
 export interface ConfigReporte {
   id: string; titulo: string; descripcion: string
   columnas: Columna[]; excel: ColExcel[]; filtros: FiltroCfg[]; buscar: string; vacio: string
+  glosario: [string, string][]                      // la hoja "Léeme" del Excel: qué significa cada columna
+  totales?: string[]                                // columnas que llevan TOTAL al final del Excel
 }
 const op = (...xs: string[]) => xs.map(v => ({ v, l: v }))
 
@@ -215,6 +227,18 @@ export const REPORTES_CFG: Record<string, ConfigReporte> = {
   corte: {
     id: 'corte', titulo: 'Corte mensual por sucursal', buscar: 'Sucursal', vacio: 'No hubo cobros en este periodo.',
     descripcion: 'Ingresos de cada sucursal por origen, contra el mismo número de días justo antes.',
+    glosario: [
+      ['Sucursal', 'Cada sucursal en un renglón.'],
+      ['Membresías', 'Lo cobrado por planes que se renuevan cada periodo (mensual, bimestral, etc.).'],
+      ['Paquetes', 'Lo cobrado por paquetes de un número de clases.'],
+      ['The Galley', 'Lo vendido en la cafetería.'],
+      ['Total', 'Membresías + Paquetes + The Galley. Solo cobros que sí entraron.'],
+      ['Periodo anterior / Cambio %', 'Lo que cobró la misma sucursal en los mismos días justo antes, y cuánto subió (positivo) o bajó (negativo).'],
+      ['Comisiones', 'Lo que se queda Stripe por los cobros con tarjeta (real o estimada con su tarifa).'],
+      ['Neto', 'Total − Comisiones: lo que de verdad llega a la cuenta.'],
+      ['Cobros / Ticket promedio', 'Cuántos cobros hubo y cuánto se cobró en promedio por cada uno.'],
+    ],
+    totales: ['membresias', 'paquetes', 'galley', 'total', 'anterior', 'comisiones', 'neto', 'cobros'],
     filtros: [],
     columnas: [
       { k: 'sucursal', t: 'Sucursal', tipo: 'texto', fuerte: true, ancho: '16%' },
@@ -233,6 +257,17 @@ export const REPORTES_CFG: Record<string, ConfigReporte> = {
   planes: {
     id: 'planes', titulo: 'Membresías y paquetes vendidos', buscar: 'Cliente, correo o paquete', vacio: 'No se vendieron planes en este periodo.',
     descripcion: 'Qué se vendió, cuántos, a qué precio y por qué canal (sin cortesías ni migraciones).',
+    glosario: [
+      ['Fecha', 'Día en que se compró el plan.'],
+      ['Cliente / Correo / Teléfono', 'Quién lo compró.'],
+      ['Plan y Tipo', 'Qué compró. Membresía = se renueva cada periodo. Paquete = un número de clases.'],
+      ['Precio', 'Lo que pagó por ese plan.'],
+      ['Canal', 'Por dónde se vendió: app, recepción, link de pago, etc.'],
+      ['Cobro automático', 'Sí = se le cobrará solo cuando venza (tiene tarjeta guardada y no canceló la renovación).'],
+      ['Nuevo o recurrente', 'Nuevo = es su primer plan pagado en Navy. Recurrente = ya había comprado antes.'],
+      ['No incluye', 'Cortesías, migraciones ni planes cancelados.'],
+    ],
+    totales: ['precio'],
     filtros: [{ campo: 'tipo', etiqueta: 'Tipo', opciones: op('Membresía', 'Paquete') }, { campo: 'canal', etiqueta: 'Canal', deGrupo: 1 }],
     columnas: [
       { k: 'fecha', t: 'Fecha', tipo: 'fecha', ancho: '10%' }, { k: 'cliente', t: 'Cliente', tipo: 'cliente', sub: 'sucursal', ancho: '22%' },
@@ -249,6 +284,17 @@ export const REPORTES_CFG: Record<string, ConfigReporte> = {
   galley: {
     id: 'galley', titulo: 'Ventas The Galley', buscar: 'Cliente, producto o cajero', vacio: 'No hubo ventas en este periodo.',
     descripcion: 'Cada ticket con sus productos, costo de insumos y margen. El Excel trae también la hoja "Por producto".',
+    glosario: [
+      ['Fecha y hora', 'Cuándo se hizo la venta.'],
+      ['Cliente', 'A quién se le vendió. "Público general" = sin cliente registrado.'],
+      ['Productos', 'Lo que llevó (si son más de 3, solo dice cuántos; el detalle está en la hoja "Por producto").'],
+      ['Cajero', 'Quién del staff hizo la venta.'],
+      ['Venta', 'Lo que pagó el cliente.'],
+      ['Costo de insumos', 'Lo que le costó a Navy preparar esos productos (según el costo capturado en cada producto).'],
+      ['Margen', 'Venta − Costo: lo que se gana. Si un producto no tiene costo capturado, su margen sale igual a la venta.'],
+      ['Estatus', 'Completada = sí se cobró. Cancelada = no cuenta.'],
+    ],
+    totales: ['total', 'costo', 'margen'],
     filtros: [{ campo: 'metodo', etiqueta: 'Método', opciones: op('Tarjeta', 'Terminal', 'Efectivo', 'Transferencia', 'Link de pago') },
               { campo: 'estatus', etiqueta: 'Estatus', opciones: op('Completada', 'Cancelada', 'Pendiente') }],
     columnas: [
@@ -267,6 +313,15 @@ export const REPORTES_CFG: Record<string, ConfigReporte> = {
   clientes: {
     id: 'clientes', titulo: 'Movimiento de clientes', buscar: 'Cliente, correo o plan', vacio: 'No hubo movimientos en este periodo.',
     descripcion: 'Altas, regresos, bajas y planes que vencieron (y si renovaron), con los mismos criterios del Dashboard.',
+    glosario: [
+      ['Fecha', 'Cuándo pasó el movimiento.'],
+      ['Alta', 'Cliente que compró su primer plan en Navy.'],
+      ['Regresó', 'Cliente que ya había sido cliente, se fue y volvió a comprar.'],
+      ['Baja', 'Cliente cuyo plan venció hace tiempo y no ha vuelto a comprar.'],
+      ['Renovó / Venció sin renovar', 'Planes que vencieron en el periodo: si el cliente compró otro o no.'],
+      ['Plan', 'El plan con el que pasó el movimiento.'],
+      ['Mismos criterios', 'Son las mismas reglas del Dashboard, así que los números cuadran con lo que ves ahí.'],
+    ],
     filtros: [{ campo: 'movimiento', etiqueta: 'Movimiento', opciones: op('Alta', 'Regresó', 'Baja', 'Renovó', 'Venció sin renovar') }],
     columnas: [
       { k: 'fecha', t: 'Fecha', tipo: 'fecha', ancho: '11%' }, { k: 'movimiento', t: 'Movimiento', tipo: 'chip', ancho: '15%' },
@@ -281,6 +336,17 @@ export const REPORTES_CFG: Record<string, ConfigReporte> = {
   fallidos: {
     id: 'fallidos', titulo: 'Pagos fallidos y por cobrar', buscar: 'Cliente, teléfono o motivo', vacio: 'No hubo cobros fallidos en este periodo. 🎉',
     descripcion: 'Cobros que fallaron en el periodo y si el cliente ya pagó después.',
+    glosario: [
+      ['Falló el', 'Cuándo intentamos cobrar y la tarjeta no pasó.'],
+      ['Cliente / Teléfono / Correo', 'A quién contactar.'],
+      ['Concepto', 'Qué se le intentó cobrar.'],
+      ['Monto', 'Cuánto se le intentó cobrar.'],
+      ['Motivo', 'Lo que respondió el banco (fondos insuficientes, tarjeta vencida, etc.).'],
+      ['Intentos', 'Cuántas veces se intentó cobrar.'],
+      ['Estado', 'Recuperado = después sí pagó. Por cobrar = todavía no ha pagado: hay que contactarlo.'],
+      ['Pagó el', 'Cuándo pagó después del fallo (si ya pagó).'],
+    ],
+    totales: ['monto'],
     filtros: [{ campo: 'estado', etiqueta: 'Estado', opciones: op('Por cobrar', 'Recuperado') }],
     columnas: [
       { k: 'fecha', t: 'Falló', tipo: 'fechahora', ancho: '11%' }, { k: 'cliente', t: 'Cliente', tipo: 'cliente', sub: 'telefono', ancho: '22%' },
@@ -297,6 +363,16 @@ export const REPORTES_CFG: Record<string, ConfigReporte> = {
   clases: {
     id: 'clases', titulo: 'Clases y ocupación', buscar: 'Clase, coach o room', vacio: 'No hubo clases en este periodo.',
     descripcion: 'Clases ya dadas (sin Open Gym ni canceladas): lugares, reservas, quién llegó y no-shows.',
+    glosario: [
+      ['Fecha y hora', 'Cuándo fue la clase. Solo clases que ya pasaron, sin Open Gym ni canceladas.'],
+      ['Clase / Coach / Room', 'Qué clase, quién la dio y en qué salón.'],
+      ['Lugares', 'Cuántos lugares tenía la clase.'],
+      ['Reservadas', 'Cuántas personas reservaron.'],
+      ['Llegaron', 'Cuántas personas sí llegaron (con check-in).'],
+      ['No-show', 'Personas que reservaron y no llegaron.'],
+      ['Ocupación %', 'Llegaron ÷ Lugares. 100% = clase llena.'],
+    ],
+    totales: ['cupo', 'reservadas', 'llegaron', 'no_show'],
     filtros: [{ campo: 'coach', etiqueta: 'Coach', deGrupo: 0 }],
     columnas: [
       { k: 'fecha', t: 'Fecha', tipo: 'fechahora', ancho: '12%' }, { k: 'clase', t: 'Clase', tipo: 'texto', sub: 'room', fuerte: true, ancho: '20%' },
@@ -313,6 +389,13 @@ export const REPORTES_CFG: Record<string, ConfigReporte> = {
   plataformas: {
     id: 'plataformas', titulo: 'Visitas Wellhub y TotalPass', buscar: 'Cliente, correo o clase', vacio: 'No hubo visitas de plataformas en este periodo.',
     descripcion: 'Cada visita que llegó por una plataforma, para cuadrar contra lo que pagan.',
+    glosario: [
+      ['Fecha y hora', 'Cuándo fue la visita (la clase a la que vino).'],
+      ['Plataforma', 'Wellhub, TotalPass o Fitpass: quién le paga a Navy por esa visita.'],
+      ['Cliente / Correo', 'Quién vino.'],
+      ['Clase / Sucursal', 'A qué clase vino y en qué sucursal.'],
+      ['Para qué sirve', 'Cuenta las visitas de cada plataforma y compáralas contra su estado de cuenta: deben coincidir.'],
+    ],
     filtros: [{ campo: 'plataforma', etiqueta: 'Plataforma', opciones: op('Wellhub', 'TotalPass', 'Fitpass') }],
     columnas: [
       { k: 'fecha', t: 'Fecha', tipo: 'fechahora', ancho: '13%' }, { k: 'plataforma', t: 'Plataforma', tipo: 'chip', ancho: '13%' },
@@ -327,6 +410,17 @@ export const REPORTES_CFG: Record<string, ConfigReporte> = {
   nomina: {
     id: 'nomina', titulo: 'Nómina de coaches', buscar: 'Coach o clase', vacio: 'No hubo clases de coaches en este periodo.',
     descripcion: 'Lo que se paga a cada coach por clase (checador). Los sueldos fijos del staff están en Staff › Quincena.',
+    glosario: [
+      ['Fecha y hora', 'Cuándo fue la clase.'],
+      ['Coach / Nivel', 'Quién la dio y su nivel (de ahí sale la tarifa).'],
+      ['Asistentes', 'Cuántas personas llegaron a la clase.'],
+      ['Pago por clase', 'La tarifa de esa clase según el nivel del coach y la duración.'],
+      ['Bono', 'Lo extra por clase llena u otras reglas de bonos.'],
+      ['Total', 'Pago por clase + Bono.'],
+      ['Estado', 'Impartida = se paga. Sin checar o Pendiente = el coach no checó: hay que revisarla en Staff › Checadas antes de pagar. No se paga = no cuenta.'],
+      ['No incluye', 'Sueldos fijos del staff: esos están en Staff › Quincena.'],
+    ],
+    totales: ['monto_clase', 'bono', 'total', 'asistentes'],
     filtros: [{ campo: 'estado', etiqueta: 'Estado', opciones: [
       { v: 'impartida', l: 'Impartida' }, { v: 'sin_checar', l: 'Sin checar' }, { v: 'pendiente', l: 'Pendiente' }, { v: 'no_pagar', l: 'No se paga' }] }],
     columnas: [
@@ -379,57 +473,56 @@ export async function precargarSucursales(ids: (string | null)[], pedir: (sucurs
   await Promise.all([trabajador(), trabajador()])
 }
 
-const valorExcel = (v: any, tipo?: ColExcel['tipo']) => {
+const TIPO_EXCEL: Record<string, TipoDato> = { pesos: 'pesos', num: 'num', pct: 'num', fecha: 'fecha', fechahora: 'fechahora' }
+const ES_ESTATUS = new Set(['estatus', 'estado', 'movimiento', 'plataforma', 'nuevo', 'automatica'])
+
+export async function descargarReporte(cfg: ConfigReporte, r: Reporte, f: FiltrosReporte, sucursalNombre: string, formato: 'xlsx' | 'csv', generadoPor?: string) {
+  const nombre = nombreArchivo(`${cfg.titulo} - ${sucursalNombre} - ${r.periodo.desde} a ${r.periodo.hasta}`)
+  if (formato === 'csv') return csvDe(nombre, r.filas, cfg.excel.map(c => ({ titulo: c.t, valor: (x: any) => valorCsv(x[c.k], c.tipo) })))
+
+  const totales = new Set(cfg.totales || [])
+  const columnas: ColumnaExcel[] = cfg.excel.map((c, i) => ({
+    titulo: c.t, valor: (x: any) => x[c.k],
+    tipo: ES_ESTATUS.has(c.k) ? 'estatus' : c.tipo ? TIPO_EXCEL[c.tipo] : 'texto',
+    ancho: ['cliente', 'productos', 'email', 'concepto', 'paquete', 'clase', 'coach', 'motivo'].includes(c.k) ? 26 : undefined,
+    total: totales.has(c.k) ? 'suma' : i === 0 ? 'conteo' : undefined,
+  }))
+  const kpis: KpiExcel[] = r.kpis.map(k => {
+    const c = k.ant != null && k.v != null ? cambio(Number(k.v), Number(k.ant)) : null
+    return { titulo: k.t, valor: k.v == null ? null : Number(k.v), formato: k.f, oscuro: k.oscuro,
+             pie: c != null ? `${c >= 0 ? '▲' : '▼'} ${Math.abs(c)}% vs periodo anterior` : k.nota, positivo: c == null ? null : c >= 0 }
+  })
+  const PESOS_EXTRA = new Set(['Venta', 'Costo', 'Margen', 'Total a pagar'])
+  // La base regresa las columnas en orden alfabético: este es el orden en que se leen
+  const ORDEN = ['Producto', 'Coach', 'Nivel', 'Piezas', 'Clases', 'Asistentes', 'Pendientes de checar', 'Venta', 'Costo', 'Margen', 'Margen %', 'Total a pagar']
+  const ordenar = (ks: string[]) => [...ks].sort((a, b) => (ORDEN.indexOf(a) + 1 || 99) - (ORDEN.indexOf(b) + 1 || 99))
+  const cuentaDe = (t: string) => /producto/i.test(t) ? 'Piezas' : /coach|clase/i.test(t) ? 'Clases' : 'Registros'
+  await descargarExcelNavy({
+    titulo: cfg.titulo, descripcion: cfg.descripcion,
+    periodo: rangoTexto(r.periodo.desde, r.periodo.hasta), sucursal: sucursalNombre, generadoPor,
+    filtros: [...cfg.filtros.filter(x => f.filtro[x.campo]).map(x => `${x.etiqueta}: ${x.opciones?.find(o => o.v === f.filtro[x.campo])?.l || f.filtro[x.campo]}`),
+              f.q.trim() && `Búsqueda: "${f.q.trim()}"`].filter(Boolean).join(' · '),
+    glosario: cfg.glosario,
+    notas: kpis.some(k => k.pie?.includes('vs periodo anterior')) ? [`Se compara contra ${rangoTexto(r.periodo.ant_desde, r.periodo.ant_hasta)} (los mismos días justo antes).`] : [],
+    kpis,
+    grupos: r.grupos.map(g => ({ titulo: g.t, formato: g.f, columnaCuenta: cuentaDe(g.t), items: g.items.map(it => ({ nombre: it.n, valor: Number(it.v), cuenta: it.c })) })),
+    detalle: { columnas, filas: r.filas },
+    extras: r.hojas.filter(h => h.filas.length).map(h => ({
+      titulo: h.t, filas: h.filas,
+      columnas: ordenar(Object.keys(h.filas[0])).map((k, i) => ({
+        titulo: k, valor: (x: any) => x[k], ancho: i === 0 ? 26 : Math.max(14, k.length + 4),
+        tipo: (PESOS_EXTRA.has(k) ? 'pesos' : k.endsWith('%') ? 'pct' : typeof h.filas[0][k] === 'number' ? 'num' : 'texto') as TipoDato,
+        total: PESOS_EXTRA.has(k) || ['Piezas', 'Clases', 'Asistentes'].includes(k) ? 'suma' as const : i === 0 ? 'conteo' as const : undefined,
+      })),
+    })),
+    archivo: nombre,
+  })
+}
+
+const valorCsv = (v: any, tipo?: ColExcel['tipo']) => {
   if (v == null || v === '') return ''
   if (tipo === 'fecha') return new Date(String(v).length === 10 ? `${v}T12:00:00` : v).toLocaleDateString('es-MX', { timeZone: TZ })
   if (tipo === 'fechahora') return new Date(v).toLocaleString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: TZ })
   if (tipo === 'pesos' || tipo === 'num' || tipo === 'pct') return Number(v)
   return v
-}
-const kpiTexto = (k: Kpi) => k.v == null ? '—' : k.f === 'pct' ? `${k.v}%` : k.f === 'pesos' ? Number(k.v) : Number(k.v)
-
-export function descargarReporte(cfg: ConfigReporte, r: Reporte, f: FiltrosReporte, sucursalNombre: string, formato: 'xlsx' | 'csv') {
-  const nombre = nombreArchivo(`${cfg.titulo} - ${sucursalNombre} - ${r.periodo.desde} a ${r.periodo.hasta}`)
-  const detalle = hojaDe(r.filas, cfg.excel.map(c => ({ titulo: c.t, valor: (x: any) => valorExcel(x[c.k], c.tipo), pesos: c.tipo === 'pesos',
-    ancho: c.tipo === 'fechahora' ? 17 : ['cliente', 'productos', 'email', 'concepto', 'paquete', 'clase', 'coach'].includes(c.k) ? 28 : undefined })))
-
-  if (formato === 'csv') {
-    const csv = XLSX.utils.sheet_to_csv(detalle)
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' }))
-    a.download = `${nombre}.csv`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-    return
-  }
-
-  const filtrosTxt = [...cfg.filtros.filter(x => f.filtro[x.campo]).map(x =>
-      `${x.etiqueta}: ${x.opciones?.find(o => o.v === f.filtro[x.campo])?.l || f.filtro[x.campo]}`),
-    f.q.trim() && `Búsqueda: ${f.q.trim()}`].filter(Boolean).join(' · ') || 'Ninguno'
-  const aoa: any[][] = [
-    [`${cfg.titulo} · Navy Training Center`], [cfg.descripcion], [],
-    ['Periodo', rangoTexto(r.periodo.desde, r.periodo.hasta)], ['Sucursal', sucursalNombre], ['Filtros', filtrosTxt],
-    ['Generado', new Date().toLocaleString('es-MX', { timeZone: TZ })], ['Registros', r.total], [],
-  ]
-  const pesosEn: [number, number][] = []
-  r.kpis.forEach(k => { aoa.push([k.t, kpiTexto(k), k.nota || '']); if (k.f === 'pesos' && k.v != null) pesosEn.push([aoa.length - 1, 1]) })
-  r.grupos.forEach(g => {
-    aoa.push([], [g.t, g.f === 'pct' ? '%' : g.f === 'pesos' ? 'Monto' : 'Cantidad', g.f === 'num' ? '' : 'Registros'])
-    g.items.forEach(it => { aoa.push([it.n, g.f === 'pct' ? `${it.v}%` : Number(it.v), g.f === 'num' ? '' : it.c]); if (g.f === 'pesos') pesosEn.push([aoa.length - 1, 1]) })
-  })
-  const resumen = XLSX.utils.aoa_to_sheet(aoa)
-  pesosEn.forEach(([i, j]) => { const c = resumen[XLSX.utils.encode_cell({ r: i, c: j })]; if (c && typeof c.v === 'number') c.z = FORMATO_PESOS })
-  resumen['!cols'] = [{ wch: 30 }, { wch: 18 }, { wch: 40 }]
-
-  const libro = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(libro, resumen, 'Resumen')
-  XLSX.utils.book_append_sheet(libro, detalle, 'Detalle')
-  r.hojas.forEach(h => {
-    if (!h.filas.length) return
-    const cols = Object.keys(h.filas[0])
-    XLSX.utils.book_append_sheet(libro, hojaDe(h.filas, cols.map(k => ({
-      titulo: k, valor: (x: any) => x[k], ancho: k.length > 12 ? k.length + 4 : 16,
-      pesos: ['Venta', 'Costo', 'Margen', 'Total a pagar'].includes(k) }))), h.t.slice(0, 31))
-  })
-  XLSX.writeFile(libro, `${nombre}.xlsx`)
 }

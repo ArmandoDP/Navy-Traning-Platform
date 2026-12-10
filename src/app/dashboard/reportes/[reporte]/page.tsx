@@ -21,6 +21,7 @@ export default function ReportePage() {
   const { sucursalId, sucursalActiva, sucursales, puedeGlobal } = useSucursal()
   const { staff } = useAuth()
   const sucursalNombre = sucursalActiva?.nombre || 'Todas las sucursales'
+  const quien = staff ? `${staff.nombre} ${staff.primer_apellido || ''}`.trim() : undefined
   const P = usePeriodo()
   const [filtro, setFiltro] = useState<Record<string, string>>({})
   const [offset, setOffset] = useState(0)
@@ -63,7 +64,7 @@ export default function ReportePage() {
   const descargar = async (formato: 'xlsx' | 'csv') => {
     if (!cfg || descargando || P.fechasMal) return
     setDescargando(formato)
-    try { descargarReporte(cfg, await pedirReporte(id, f, 0, true), f, sucursalNombre, formato) }
+    try { await descargarReporte(cfg, await pedirReporte(id, f, 0, true), f, sucursalNombre, formato, quien) }
     catch (e: any) { setError(e.message || 'No se pudo descargar.') }
     finally { setDescargando('') }
   }

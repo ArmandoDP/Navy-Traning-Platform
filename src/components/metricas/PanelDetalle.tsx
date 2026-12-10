@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X, Search, Download, ChevronRight, AlertCircle } from 'lucide-react'
 import * as XLSX from 'xlsx'
+import { ColumnaExcel, descargarExcelNavy, TipoDato } from '@/lib/excelNavy'
 import DrawerCliente from '@/components/clientes/drawer/DrawerCliente'
 import DrawerDetalleClase from '@/components/clases/DrawerDetalleClase'
 import {
@@ -304,15 +305,14 @@ export default function PanelDetalle({ pedido, periodo, sucursalId, sucursalNomb
     return filas.filter(r => (!f || f.fn(r)) && (!q || JSON.stringify(r).toLowerCase().includes(q)))
   }, [filas, base, filtro, busca])
 
-  // Excel: hoja "Resumen" (qué es, de dónde, cuándo) + hoja con el detalle (columnas a su medida y con filtros)
-  // CSV: solo el detalle, para cargarlo en otro sistema
+  // Excel con diseño de Navy (Léeme + Resumen + Detalle); CSV: solo el detalle, para cargarlo en otro sistema
   const nombreArchivo = () => `${cfg!.titulo}${filtro ? ` - ${filtro}` : ''} - ${sucursalNombre} - ${rangoTxt}`.replace(/[\\/:*?"<>|]/g, '-')
-  const descargar = (formato: 'xlsx' | 'csv') => {
-    if (!cfg || !visibles.length) return
+  const [descargando, setDescargando] = useState(false)
+  const descargar = async (formato: 'xlsx' | 'csv') => {
+    if (!cfg || !visibles.length || descargando) return
     const datos = visibles.map(cfg.excel)
-    const hoja = XLSX.utils.json_to_sheet(datos)
     if (formato === 'csv') {
-      const csv = XLSX.utils.sheet_to_csv(hoja)
+      const csv = XLSX.utils.sheet_to_csv(XLSX.utils.json_to_sheet(datos))
       const a = document.createElement('a')
       a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' }))
       a.download = `${nombreArchivo()}.csv`
@@ -320,30 +320,41 @@ export default function PanelDetalle({ pedido, periodo, sucursalId, sucursalNomb
       setTimeout(() => URL.revokeObjectURL(a.href), 1000)
       return
     }
-    // Ancho de cada columna según lo más largo que trae (entre 10 y 50 caracteres)
-    const columnas = Object.keys(datos[0] || {})
-    hoja['!cols'] = columnas.map(c => ({ wch: Math.min(50, Math.max(10, c.length + 2, ...datos.map(d => String(d[c] ?? '').length + 2))) }))
-    if (hoja['!ref']) hoja['!autofilter'] = { ref: hoja['!ref'] }
-
-    const resumen = XLSX.utils.aoa_to_sheet([
-      [cfg.titulo],
-      [cfg.descripcion],
-      [],
-      ['Sucursal', sucursalNombre],
-      ['Periodo', rangoTxt],
-      ...(filtro ? [['Filtro', filtro]] : []),
-      ...(busca.trim() ? [['Búsqueda', busca.trim()]] : []),
-      ['Registros', datos.length],
-      ['Generado', new Date().toLocaleString('es-MX', { timeZone: 'America/Mexico_City' })],
-    ])
-    resumen['!cols'] = [{ wch: 14 }, { wch: 70 }]
-
-    const libro = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(libro, resumen, 'Resumen')
-    XLSX.utils.book_append_sheet(libro, hoja, 'Detalle')
-    XLSX.writeFile(libro, `${nombreArchivo()}.xlsx`)
+    setDescargando(true)
+    try {
+      const claves = Object.keys(datos[0] || {})
+      const muestra = (k: string) => datos.find(d => d[k] != null && d[k] !== '')?.[k]
+      const tipoDe = (k: string): TipoDato => {
+        const v = muestra(k)
+        if (typeof v === 'number') return /monto|precio|total|pago|venta|costo|margen|ingres|cobr|valor|neto|comisi|tarifa|bono/i.test(k) ? 'pesos' : /%/.test(k) ? 'pct' : 'num'
+        if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}(T|$)/.test(v)) return v.length > 10 ? 'fechahora' : 'fecha'
+        if (/estatus|estado|canal|plataforma|resultado/i.test(k)) return 'estatus'
+        return 'texto'
+      }
+      const columnas: ColumnaExcel[] = claves.map((k, i) => {
+        const tipo = tipoDe(k)
+        return { titulo: k, valor: (d: any) => d[k], tipo, ancho: /nombre|cliente|correo|email|clase|concepto|paquete|plan/i.test(k) ? 26 : undefined,
+                 total: tipo === 'pesos' ? 'suma' as const : i === 0 ? 'conteo' as const : undefined }
+      })
+      const total = columnas.find(c => c.tipo === 'pesos')
+      await descargarExcelNavy({
+        titulo: cfg.titulo, descripcion: cfg.descripcion,
+        periodo: rangoTxt, sucursal: sucursalNombre,
+        filtros: [filtro && `Filtro: ${filtro}`, busca.trim() && `Búsqueda: "${busca.trim()}"`].filter(Boolean).join(' · '),
+        glosario: [[cfg.titulo, cfg.descripcion], ['Columnas', `Cada renglón es un registro de la lista: ${claves.join(', ')}.`]],
+        notas: ['Es la misma lista que abriste en el tablero del CRM, con los mismos filtros.'],
+        kpis: [
+          { titulo: 'Registros', valor: datos.length, formato: 'num', pie: filtro || 'en esta lista' },
+          ...(total ? [{ titulo: `${total.titulo} (total)`, valor: datos.reduce((s, d) => s + (Number(d[total.titulo]) || 0), 0), formato: 'pesos' as const, oscuro: true }] : []),
+        ],
+        grupos: [],
+        detalle: { columnas, filas: datos },
+        archivo: nombreArchivo(),
+      })
+    } finally {
+      setDescargando(false)
+    }
   }
-
   const abrir = (f: F) => {
     if (cfg?.abrir === 'clase' && f.clase_id) setClase(f.clase_id)
     else if (cfg?.abrir === 'cliente' && f.cliente_id) setCliente(f.cliente_id)
@@ -385,7 +396,7 @@ export default function PanelDetalle({ pedido, periodo, sucursalId, sucursalNomb
                   <div className="ml-auto flex gap-1">
                     <button onClick={() => descargar('xlsx')} disabled={!visibles.length}
                       className="flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-extrabold transition hover:bg-white/15 disabled:opacity-40">
-                      <Download size={13} /> Excel
+                      <Download size={13} /> {descargando ? 'Preparando…' : 'Excel'}
                     </button>
                     <button onClick={() => descargar('csv')} disabled={!visibles.length} title="Para cargarlo en otro sistema"
                       className="rounded-xl bg-white/10 px-3 py-1.5 text-xs font-extrabold transition hover:bg-white/15 disabled:opacity-40">

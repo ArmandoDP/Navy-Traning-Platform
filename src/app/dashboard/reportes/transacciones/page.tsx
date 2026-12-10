@@ -4,6 +4,7 @@
 // Periodo y filtros aquí; la sucursal es la de arriba. Se ven 50 por página; el Excel y el CSV llevan todos.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSucursal } from '@/context/SucursalContext'
+import { useAuth } from '@/context/AuthContext'
 import DrawerCliente from '@/components/clientes/drawer/DrawerCliente'
 import {
   FiltrosTransacciones, ReporteTransacciones, cambio, descargarTransacciones,
@@ -19,6 +20,8 @@ const ESTATUS = op('Cobrado', 'Fallido', 'Pendiente', 'Cancelado')
 export default function TransaccionesPage() {
   const { sucursalId, sucursalActiva, sucursales, puedeGlobal } = useSucursal()
   const sucursalNombre = sucursalActiva?.nombre || 'Todas las sucursales'
+  const { staff } = useAuth()
+  const quien = staff ? `${staff.nombre} ${staff.primer_apellido || ''}`.trim() : undefined
   const P = usePeriodo()
   const [origen, setOrigen] = useState('')
   const [metodo, setMetodo] = useState('')
@@ -63,7 +66,7 @@ export default function TransaccionesPage() {
   const descargar = async (formato: 'xlsx' | 'csv') => {
     if (descargando || P.fechasMal) return
     setDescargando(formato)
-    try { descargarTransacciones(await pedirTransacciones(filtros, 0, true), filtros, sucursalNombre, formato) }
+    try { await descargarTransacciones(await pedirTransacciones(filtros, 0, true), filtros, sucursalNombre, formato, quien) }
     catch (e: any) { setError(e.message || 'No se pudo descargar.') }
     finally { setDescargando('') }
   }
