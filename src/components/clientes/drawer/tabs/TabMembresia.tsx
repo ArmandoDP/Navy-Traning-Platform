@@ -532,13 +532,13 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
           <Accion tono="indigo" icon={<Layers size={14} />} titulo="Migrar membresía" desc="Registrar plan anterior sin cobro ni cargos"
             onClick={abrirMigracion} bloqueado={!esDireccionOGerencia ? 'Solo dirección y Gerencia' : undefined} />
           
-          {/* 👈 Solo Dirección puede pausar o reanudar */}
+          {/* 👈 Dirección y Gerencia pueden pausar o reanudar */}
           {actual?.estatus === 'Pausada' ? (
             <Accion tono="verde" icon={<Play size={14} />} titulo="Reanudar membresía" desc="Descongelar plan y ajustar fecha de vencimiento"
-              onClick={() => setReanudarOpen(true)} bloqueado={!esDireccion ? 'Solo dirección' : undefined} />
+              onClick={() => setReanudarOpen(true)} bloqueado={!esDireccionOGerencia ? 'Solo Dirección y Gerencia' : undefined} />
           ) : (
             <Accion tono="azul" icon={<Snowflake size={14} />} titulo="Pausar membresía" desc="Congelar días y extender la fecha de vencimiento"
-              onClick={() => setPausarOpen(true)} bloqueado={!esDireccion ? 'Solo dirección' : !actual ? 'Necesita un plan activo' : undefined} />
+              onClick={() => setPausarOpen(true)} bloqueado={!esDireccionOGerencia ? 'Solo Dirección y Gerencia' : !actual ? 'Necesita un plan activo' : undefined} />
           )}
 
           <Accion icon={<RotateCcw size={14} />} titulo="Reembolsar" desc="" bloqueado="Próximamente" />

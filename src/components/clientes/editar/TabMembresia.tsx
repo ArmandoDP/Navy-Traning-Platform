@@ -94,29 +94,29 @@ export default function TabMembresia({ cliente, membresias, esDireccion: propEsD
             </p>
           </div>
 
-          {/* Pausar membresía (Exclusivo Dirección) */}
-          <div 
+          {/* Pausar membresía (Dirección o Gerencia) */}
+          <div
             onClick={() => {
-              if (esDireccionSolo) {
+              if (esDireccionOGerencia) {
                 setPausarOpen(true)
               } else {
-                alert('Solo los usuarios de Dirección pueden pausar membresías.')
+                alert('Solo Dirección y Gerencia pueden pausar membresías.')
               }
             }}
             className={`p-4 rounded-2xl border transition flex flex-col justify-between ${
-              esDireccionSolo 
-                ? 'bg-white border-gray-200 hover:border-gray-400 hover:shadow-sm cursor-pointer' 
+              esDireccionOGerencia
+                ? 'bg-white border-gray-200 hover:border-gray-400 hover:shadow-sm cursor-pointer'
                 : 'bg-gray-50 border-gray-100 opacity-60 cursor-not-allowed'
             }`}
           >
             <div className="flex items-center gap-2 mb-1">
-              <Snowflake size={16} className={esDireccionSolo ? "text-blue-500" : "text-gray-400"} />
-              <span className={`font-bold text-sm ${esDireccionSolo ? "text-gray-900" : "text-gray-500"}`}>
+              <Snowflake size={16} className={esDireccionOGerencia ? "text-blue-500" : "text-gray-400"} />
+              <span className={`font-bold text-sm ${esDireccionOGerencia ? "text-gray-900" : "text-gray-500"}`}>
                 Pausar membresía
               </span>
             </div>
             <p className="text-xs text-gray-500">
-              {esDireccionSolo ? 'Congelar días y mover vencimiento' : 'Solo Dirección'}
+              {esDireccionOGerencia ? 'Congelar días y mover vencimiento' : 'Solo Dirección y Gerencia'}
             </p>
           </div>
 
