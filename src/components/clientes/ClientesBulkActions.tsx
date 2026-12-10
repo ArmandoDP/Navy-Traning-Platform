@@ -1,5 +1,5 @@
 'use client'
-import { Package, RefreshCw, UserX, Trash2 } from 'lucide-react'
+import { Package, RefreshCw, UserX } from 'lucide-react'
 
 interface Props {
   cantidad:          number
@@ -26,10 +26,9 @@ export default function ClientesBulkActions({ cantidad, onCambiarPaquete, onReno
       <button onClick={onMarcarPerdido} className={`${btn} hover:bg-red-50 hover:text-red-600 hover:border-red-200`}>
         <UserX size={12}/> Marcar como perdido
       </button>
-      {/* 👈 Botón de Eliminación Definitiva */}
-      <button onClick={onEliminarDefinitivo} className={`${btn} bg-red-50 text-red-600 border-red-200 hover:bg-red-100`}>
-        <Trash2 size={12}/> Eliminar definitivamente
-      </button>
+      {/* La eliminación definitiva ya no se hace en masa desde la lista: borraba directo en la base,
+          sin cancelar la suscripción de Stripe. Se hace desde la ficha del cliente (Zona de Dirección),
+          que pasa por el backend, cancela Stripe y deja registro. */}
     </div>
   )
 }

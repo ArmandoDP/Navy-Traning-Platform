@@ -30,6 +30,7 @@ export default function ConfiguracionPage() {
       supabase.from('staff')
         .select('*, sucursales:sucursal_asignada_id(id, nombre, color)')
         .eq('tipo', 'Manager')
+        .is('eliminado_at', null)
         .order('nombre'),
       supabase.from('sucursales')
         .select('id, nombre, color')

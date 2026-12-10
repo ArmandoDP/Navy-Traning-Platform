@@ -48,6 +48,7 @@ export default function StaffPage() {
   const cargarEquipo = useCallback(async () => {
     const { data, error } = await supabase.from('staff')
       .select('id, nombre, primer_apellido, segundo_apellido, email, telefono, tipo, nivel, rol, estatus, tipo_pago, sueldo_fijo, tarifa_hora, supabase_user_id, foto_url, fecha_ingreso, sucursal_asignada_id, staff_sucursales(sucursales(id, nombre, color))')
+      .is('eliminado_at', null)          // las personas "eliminadas" se ocultan (su historial se conserva)
       .order('nombre')
     if (!error && data) setTodos(data)
     setCargando(false)

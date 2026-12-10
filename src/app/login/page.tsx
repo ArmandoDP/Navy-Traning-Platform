@@ -29,7 +29,7 @@ export default function LoginPage() {
     // Sin importar mayúsculas ni espacios al escribir o al dar de alta (antes era una comparación exacta)
     const correo = limpiarCorreo(email)
     const { data: staffData } = await supabase
-      .from('staff').select('id, estatus').ilike('email', correo.replace(/[\\%_]/g, '\\$&')).limit(1).maybeSingle()
+      .from('staff').select('id, estatus').ilike('email', correo.replace(/[\\%_]/g, '\\$&')).order('estatus').limit(1).maybeSingle()
 
     if (!staffData) {
       setError('Este correo no tiene acceso al CRM.')
@@ -122,7 +122,7 @@ export default function LoginPage() {
     // -------------------------------------------------------------
 
     const { data: staffData } = await supabase
-      .from('staff').select('rol').ilike('email', correo.replace(/[\\%_]/g, '\\$&')).limit(1).maybeSingle()
+      .from('staff').select('rol').ilike('email', correo.replace(/[\\%_]/g, '\\$&')).order('estatus').limit(1).maybeSingle()
 
     document.cookie = `navy_rol=${staffData?.rol || 'staff_navy'}; path=/; max-age=31536000`
     router.push('/dashboard/ejecutivo')

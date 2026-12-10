@@ -106,7 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {}
 
     // 2) Al día desde la base (en segundo plano si ya había algo guardado)
-    const { data } = await supabase.from('staff').select(COLUMNAS).eq('email', session.user.email).single()
+    const { data } = await supabase.from('staff').select(COLUMNAS).eq('email', session.user.email).order('estatus').limit(1).maybeSingle()   // con correo repetido, la fila Activa primero (antes .single() fallaba con 2 filas)
     if (usuarioActual.current !== session.user.id) return             // cambió de usuario mientras cargaba
     if (data) {
       const s = aSesion(data)

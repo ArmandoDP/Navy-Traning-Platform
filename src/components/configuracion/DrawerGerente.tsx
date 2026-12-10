@@ -403,7 +403,12 @@ export default function DrawerGerente({ isOpen, gerente, sucursales, onClose, on
           {gerente && (
             <button onClick={async () => {
               if (!confirm('¿Eliminar este gerente?')) return
-              await supabase.from('staff').delete().eq('id', gerente.id)
+              // Se oculta y desactiva; su historial (checadas, clases, pagos) se conserva
+              const { error } = await supabase.from('staff')
+                .update({ estatus: 'Inactivo', eliminado_at: new Date().toISOString(),
+                          email_original: gerente.email || null, email: `eliminado-${gerente.id}@navy.invalid` })
+                .eq('id', gerente.id)
+              if (error) { alert('No se pudo eliminar: ' + error.message); return }
               onSuccess()
             }}
               className="flex items-center gap-2 text-red-500 hover:text-red-600 text-sm font-medium transition pt-2">

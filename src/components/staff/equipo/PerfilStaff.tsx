@@ -68,11 +68,15 @@ export default function PerfilStaff({ staffId, isOpen, onClose, onEditar, onCamb
   }
 
   const eliminar = async () => {
-    await supabase.from('staff_sucursales').delete().eq('staff_id', emp.id)
-    await supabase.from('staff_categorias').delete().eq('staff_id', emp.id)
-    await supabase.from('staff_documentos').delete().eq('staff_id', emp.id)
-    const { error: e } = await supabase.from('staff').delete().eq('id', emp.id)
-    if (e) { alert('No se pudo eliminar: ' + e.message + '\n\nSi tiene clases o checadas en su historial, mejor desactívalo.'); return }
+    // "Eliminar" = ocultar del CRM y desactivar (no entra, no aparece en listas ni nómina nueva), pero la fila
+    // y todo su historial (checadas, clases, pagos) se conservan. Borrarla de verdad rompe esas tablas.
+    const { error: e } = await supabase.from('staff')
+      // El correo se libera (queda guardado en email_original) para que, si estaba duplicado, el que sigue activo
+      // sea el único con ese correo y pueda entrar sin que el sistema se confunda de fila.
+      .update({ estatus: 'Inactivo', eliminado_at: new Date().toISOString(), eliminado_por: yo?.id || null,
+                email_original: emp.email || null, email: `eliminado-${emp.id}@navy.invalid` })
+      .eq('id', emp.id)
+    if (e) { alert('No se pudo eliminar: ' + e.message); return }
     await logActividad({
       tipo: 'staff_eliminado', descripcion: `${yo?.nombre || ''} ${yo?.primer_apellido || ''} eliminó a ${nombreCompleto(emp)}`,
       tabla: 'staff', accion: 'DELETE', metadata: { empleado_id: emp.id, nombre: nombreCompleto(emp), rol: emp.rol },
@@ -160,7 +164,7 @@ export default function PerfilStaff({ staffId, isOpen, onClose, onEditar, onCamb
                   {accion ? (
                     <>
                       <p className="text-sm font-semibold text-gray-700">
-                        {accion === 'eliminar' ? '¿Eliminar a esta persona? No se puede deshacer.'
+                        {accion === 'eliminar' ? '¿Eliminar a esta persona? Dejará de verse y de poder entrar; su historial se conserva.'
                           : (emp.estatus || 'Activo') === 'Activo' ? '¿Desactivar? Ya no podrá checar ni entrar al CRM.' : '¿Volver a activar?'}
                       </p>
                       <div className="flex gap-2">
