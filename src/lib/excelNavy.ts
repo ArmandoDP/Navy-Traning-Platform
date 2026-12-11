@@ -28,8 +28,8 @@ export interface ColumnaExcel {
   ancho?: number
   total?: 'suma' | 'conteo'       // fila de TOTAL al final (se recalcula sola al filtrar)
 }
-export interface KpiExcel { titulo: string; valor: number | null; formato: 'pesos' | 'num' | 'pct'; pie?: string; positivo?: boolean | null; oscuro?: boolean }
-export interface GrupoExcel { titulo: string; formato: 'pesos' | 'num' | 'pct'; columnaCuenta?: string; items: { nombre: string; valor: number; cuenta?: number }[] }
+export interface KpiExcel { titulo: string; valor: number | null; formato: 'pesos' | 'num' | 'pct' | 'estrellas'; pie?: string; positivo?: boolean | null; oscuro?: boolean }
+export interface GrupoExcel { titulo: string; formato: 'pesos' | 'num' | 'pct' | 'estrellas'; columnaCuenta?: string; items: { nombre: string; valor: number; cuenta?: number }[] }
 export interface LibroNavy {
   titulo: string
   descripcion: string
@@ -280,30 +280,31 @@ export async function armarLibroNavy(def: LibroNavy, conLogo = true): Promise<Wo
     ;[a, b, c].forEach(x => { relleno(x, fondo); x.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true } })
     a.font = { size: 9, bold: true, color: { argb: k.oscuro ? 'FFBFC3CC' : GRIS_TEXTO } }
     b.font = { size: 20, bold: true, color: { argb: k.oscuro ? BLANCO : 'FF111827' } }
-    b.numFmt = k.formato === 'pesos' ? FMT_PESOS_CORTO : k.formato === 'pct' ? '0.0%' : FMT_NUM
+    b.numFmt = k.formato === 'pesos' ? FMT_PESOS_CORTO : k.formato === 'pct' ? '0.0%' : k.formato === 'estrellas' ? '0.0" ★"' : FMT_NUM
     c.font = { size: 9, bold: k.positivo != null, color: { argb: k.positivo == null ? (k.oscuro ? 'FFBFC3CC' : GRIS_TEXTO) : k.positivo ? VERDE : ROJO } }
     a.border = { top: { style: 'thick', color: { argb: NEGRO } } }
   })
   r = 10
   def.grupos.forEach(g => {
     if (!g.items.length) return
-    const tituloValor = g.formato === 'pesos' ? 'Monto' : g.formato === 'pct' ? 'Porcentaje' : 'Cantidad'
+    const tituloValor = g.formato === 'pesos' ? 'Monto' : g.formato === 'pct' ? 'Porcentaje' : g.formato === 'estrellas' ? 'Promedio ★' : 'Cantidad'
+    const escala = g.formato === 'pct' ? 100 : g.formato === 'estrellas' ? 5 : 0      // barra sobre 100% o sobre 5 estrellas
     const conCuenta = g.formato !== 'num' && g.items.some(x => x.cuenta != null)
-    const titulos = [g.titulo, ...(conCuenta ? [g.columnaCuenta || 'Registros'] : []), tituloValor, g.formato === 'pct' ? 'Gráfica' : '% del total']
+    const titulos = [g.titulo, ...(conCuenta ? [g.columnaCuenta || 'Registros'] : []), tituloValor, escala ? 'Gráfica' : '% del total']
     encabezadoTabla(re, r, titulos)
     const total = g.items.reduce((s, x) => s + (Number(x.valor) || 0), 0) || 1
     const desde = r + 1
     g.items.forEach((it, i) => {
       r++
       const vals: any[] = [it.nombre, ...(conCuenta ? [it.cuenta ?? null] : []), g.formato === 'pct' ? Number(it.valor) / 100 : Number(it.valor),
-                           g.formato === 'pct' ? Number(it.valor) / 100 : Number(it.valor) / total]
+                           escala ? Number(it.valor) / escala : Number(it.valor) / total]
       vals.forEach((v, j) => {
         const c = re.getCell(r, j + 1); c.value = v; borde(c)
         if (i % 2 === 1) relleno(c, GRIS_FONDO)
         if (j === 0) c.alignment = { horizontal: 'left' }
         else if (conCuenta && j === 1) c.numFmt = FMT_NUM
-        else if (j === titulos.length - 2) c.numFmt = g.formato === 'pesos' ? FMT_PESOS : g.formato === 'pct' ? '0%' : FMT_NUM
-        else if (j === titulos.length - 1) c.numFmt = '0.0%'
+        else if (j === titulos.length - 2) c.numFmt = g.formato === 'pesos' ? FMT_PESOS : g.formato === 'pct' ? '0.0%' : g.formato === 'estrellas' ? '0.0' : FMT_NUM
+        else if (j === titulos.length - 1) c.numFmt = g.formato === 'estrellas' ? ';;;' : '0.0%'      // en estrellas solo se ve la barra
       })
     })
     // Barra dentro de la celda del % (se ve de un vistazo qué pesa más)

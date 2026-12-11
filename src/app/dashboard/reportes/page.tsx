@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Receipt, BarChart3, CreditCard, Coffee, Users, AlertCircle, CalendarDays, Smartphone, Lock, Sparkles } from 'lucide-react'
+import { Receipt, BarChart3, CreditCard, Coffee, Users, AlertCircle, CalendarDays, Smartphone, Lock, Sparkles, Star } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 
 const NEGRO = '#171B24'
@@ -18,21 +18,23 @@ const COLOR: Record<Publico, string> = {
 const REPORTES: { href: string; titulo: string; texto: string; publico: Publico; icono: React.ElementType; listo: boolean; soloDireccion?: boolean }[] = [
   { href: '/dashboard/reportes/transacciones', titulo: 'Transacciones', publico: 'Contador', icono: Receipt, listo: true,
     texto: 'Cada cobro del periodo: membresías, paquetes y The Galley, con método, comisión y neto.' },
-  { href: '/dashboard/reportes/corte', titulo: 'Corte mensual por sucursal', publico: 'Dirección', icono: BarChart3, listo: true,
+  { href: '/dashboard/reportes/ver/corte', titulo: 'Corte mensual por sucursal', publico: 'Dirección', icono: BarChart3, listo: true,
     texto: 'Ingresos por origen y método de pago de cada sucursal, contra el periodo anterior.' },
-  { href: '/dashboard/reportes/planes', titulo: 'Membresías y paquetes vendidos', publico: 'Dirección', icono: CreditCard, listo: true,
+  { href: '/dashboard/reportes/ver/planes', titulo: 'Membresías y paquetes vendidos', publico: 'Dirección', icono: CreditCard, listo: true,
     texto: 'Qué se vendió, cuántos, a qué precio, con qué promoción y por qué canal.' },
-  { href: '/dashboard/reportes/galley', titulo: 'Ventas The Galley', publico: 'Contador', icono: Coffee, listo: true,
+  { href: '/dashboard/reportes/ver/galley', titulo: 'Ventas The Galley', publico: 'Contador', icono: Coffee, listo: true,
     texto: 'Por ticket y por producto: piezas, venta, costo de insumos y margen.' },
-  { href: '/dashboard/reportes/clientes', titulo: 'Movimiento de clientes', publico: 'Gerencia', icono: Users, listo: true,
+  { href: '/dashboard/reportes/ver/clientes', titulo: 'Movimiento de clientes', publico: 'Gerencia', icono: Users, listo: true,
     texto: 'Altas, renovaciones, bajas y vencimientos del periodo, con nombre, plan y fecha.' },
-  { href: '/dashboard/reportes/fallidos', titulo: 'Pagos fallidos y por cobrar', publico: 'Gerencia', icono: AlertCircle, listo: true,
+  { href: '/dashboard/reportes/ver/fallidos', titulo: 'Pagos fallidos y por cobrar', publico: 'Gerencia', icono: AlertCircle, listo: true,
     texto: 'Quién debe, cuánto, desde cuándo y cuántos intentos de cobro lleva.' },
-  { href: '/dashboard/reportes/clases', titulo: 'Clases y ocupación', publico: 'Gerencia', icono: CalendarDays, listo: true,
-    texto: 'Por clase, coach y room: clases dadas, asistentes, ocupación y no-shows.' },
-  { href: '/dashboard/reportes/plataformas', titulo: 'Visitas Wellhub y TotalPass', publico: 'Contador', icono: Smartphone, listo: true,
+  { href: '/dashboard/reportes/ver/clases', titulo: 'Clases y ocupación', publico: 'Gerencia', icono: CalendarDays, listo: true,
+    texto: 'Por clase, coach y room: clases dadas, asistentes, ocupación, quién llegó (Navy o plataformas) y calificación.' },
+  { href: '/dashboard/reportes/ver/calificaciones', titulo: 'Calificaciones', publico: 'Gerencia', icono: Star, listo: true,
+    texto: 'Lo que califican los clientes en la app: estrellas y comentarios por clase y por coach.' },
+  { href: '/dashboard/reportes/ver/plataformas', titulo: 'Visitas Wellhub y TotalPass', publico: 'Contador', icono: Smartphone, listo: true,
     texto: 'Visitas por plataforma, cliente y fecha, para cuadrar contra lo que pagan.' },
-  { href: '/dashboard/reportes/nomina', titulo: 'Nómina de coaches', publico: 'Dirección', icono: Lock, listo: true, soloDireccion: true,
+  { href: '/dashboard/reportes/ver/nomina', titulo: 'Nómina de coaches', publico: 'Dirección', icono: Lock, listo: true, soloDireccion: true,
     texto: 'Lo que se paga a cada coach por clase: pago, bonos, total y clases sin checar.' },
 ]
 

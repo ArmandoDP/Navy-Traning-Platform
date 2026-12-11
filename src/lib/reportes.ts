@@ -203,7 +203,7 @@ export async function descargarTransacciones(r: ReporteTransacciones, filtros: F
 }
 
 // ═══ Los demás reportes (mismo molde) ══════════════════════════════════════════════════════════
-export type Formato = 'pesos' | 'num' | 'pct'
+export type Formato = 'pesos' | 'num' | 'pct' | 'estrellas'
 export interface Kpi { t: string; v: number | null; f: Formato; ant?: number | null; nota?: string; oscuro?: boolean }
 export interface GrupoR { t: string; f: Formato; items: { n: string; v: number; c: number }[] }
 export interface Reporte {
@@ -211,7 +211,7 @@ export interface Reporte {
   kpis: Kpi[]; grupos: GrupoR[]; hojas: { t: string; filas: Record<string, any>[] }[]
   total: number; filas: Record<string, any>[]; por_pagina: number
 }
-export type TipoCol = 'texto' | 'pesos' | 'num' | 'pct' | 'cambio' | 'fecha' | 'fechahora' | 'chip' | 'cliente' | 'ocupacion' | 'canales'
+export type TipoCol = 'texto' | 'pesos' | 'num' | 'pct' | 'cambio' | 'fecha' | 'fechahora' | 'chip' | 'cliente' | 'ocupacion' | 'canales' | 'estrellas'
 export interface Columna { k: string; t: string; tipo: TipoCol; sub?: string; ancho?: string; fuerte?: boolean }
 export interface ColExcel { k: string; t: string; tipo?: 'pesos' | 'fecha' | 'fechahora' | 'num' | 'pct' }
 export interface FiltroCfg { campo: string; etiqueta: string; opciones?: { v: string; l: string }[]; deGrupo?: number }
@@ -372,9 +372,10 @@ export const REPORTES_CFG: Record<string, ConfigReporte> = {
       ['No-show', 'Personas que reservaron y no llegaron.'],
       ['Ocupación %', 'Llegaron ÷ Lugares. 100% = clase llena.'],
       ['Navy / Wellhub / TotalPass / Fitpass / Clase muestra', 'De los que llegaron, cuántos eran miembros Navy (con plan) y cuántos vinieron por cada plataforma o a su clase muestra. Suman lo mismo que "Llegaron".'],
+      ['Calificación', 'Promedio de estrellas (1 a 5) que le pusieron los clientes en la app a esa clase. Calificaciones = cuántos la calificaron.'],
       ['Ocupación Navy % / Ocupación plataformas %', 'Qué parte de los lugares llenaron los miembros Navy y qué parte las plataformas (Wellhub + TotalPass + Fitpass). Una clase al 70% no es lo mismo si la llenan miembros que si la llenan plataformas.'],
     ],
-    totales: ['cupo', 'reservadas', 'llegaron', 'no_show', 'navy', 'wellhub', 'totalpass', 'fitpass', 'muestra', 'plataformas'],
+    totales: ['cupo', 'reservadas', 'llegaron', 'no_show', 'navy', 'wellhub', 'totalpass', 'fitpass', 'muestra', 'plataformas', 'resenas'],
     filtros: [{ campo: 'coach', etiqueta: 'Coach', deGrupo: 0 }],
     columnas: [
       { k: 'fecha', t: 'Fecha', tipo: 'fechahora', ancho: '12%' }, { k: 'clase', t: 'Clase', tipo: 'texto', sub: 'room', fuerte: true, ancho: '20%' },
@@ -382,6 +383,7 @@ export const REPORTES_CFG: Record<string, ConfigReporte> = {
       { k: 'cupo', t: 'Lugares', tipo: 'num' }, { k: 'llegaron', t: 'Llegaron', tipo: 'num' }, { k: 'no_show', t: 'No-show', tipo: 'num' },
       { k: 'ocupacion', t: 'Ocupación', tipo: 'ocupacion', ancho: '13%' },
       { k: 'navy', t: 'Quién llegó', tipo: 'canales', ancho: '17%' },
+      { k: 'calificacion', t: 'Calif.', tipo: 'estrellas' },
     ],
     excel: [
       { k: 'fecha', t: 'Fecha y hora', tipo: 'fechahora' }, { k: 'clase', t: 'Clase' }, { k: 'coach', t: 'Coach' }, { k: 'room', t: 'Room' },
@@ -390,6 +392,34 @@ export const REPORTES_CFG: Record<string, ConfigReporte> = {
       { k: 'navy', t: 'Navy', tipo: 'num' }, { k: 'wellhub', t: 'Wellhub', tipo: 'num' }, { k: 'totalpass', t: 'TotalPass', tipo: 'num' },
       { k: 'fitpass', t: 'Fitpass', tipo: 'num' }, { k: 'muestra', t: 'Clase muestra', tipo: 'num' }, { k: 'plataformas', t: 'Plataformas (total)', tipo: 'num' },
       { k: 'ocup_navy', t: 'Ocupación Navy %', tipo: 'pct' }, { k: 'ocup_plataformas', t: 'Ocupación plataformas %', tipo: 'pct' },
+      { k: 'calificacion', t: 'Calificación ★', tipo: 'estrellas' }, { k: 'resenas', t: 'Calificaciones', tipo: 'num' },
+    ],
+  },
+  calificaciones: {
+    id: 'calificaciones', titulo: 'Calificaciones de clases y coaches', buscar: 'Cliente, coach, clase o comentario',
+    vacio: 'Nadie calificó clases en este periodo.',
+    descripcion: 'Lo que calificaron los clientes en la app después de su clase: estrellas (1 a 5) y comentario, por clase y por coach.',
+    glosario: [
+      ['Calificó el', 'Cuándo dejó la calificación en la app.'],
+      ['Clase del', 'Cuándo fue la clase que calificó.'],
+      ['Clase / Coach / Sucursal', 'Qué clase calificó, quién la dio y dónde.'],
+      ['Estrellas', 'De 1 (muy mal) a 5 (excelente). La calificación cuenta para la clase y para su coach.'],
+      ['Comentario', 'Lo que escribió el cliente (es opcional, no todos escriben).'],
+      ['1 o 2 estrellas', 'Calificaciones bajas: vale la pena leerlas y hablar con el coach o el cliente.'],
+    ],
+    totales: [],
+    filtros: [{ campo: 'coach', etiqueta: 'Coach', deGrupo: 0 }, { campo: 'estrellas', etiqueta: 'Estrellas', opciones: op('5 ★', '4 ★', '3 ★', '2 ★', '1 ★') }],
+    columnas: [
+      { k: 'fecha', t: 'Calificó', tipo: 'fechahora', ancho: '12%' },
+      { k: 'cliente', t: 'Cliente', tipo: 'cliente', sub: 'sucursal', ancho: '18%' },
+      { k: 'clase', t: 'Clase', tipo: 'texto', sub: 'coach', fuerte: true, ancho: '20%' },
+      { k: 'estrellas', t: 'Estrellas', tipo: 'estrellas', ancho: '11%' },
+      { k: 'comentario', t: 'Comentario', tipo: 'texto' },
+    ],
+    excel: [
+      { k: 'fecha', t: 'Calificó el', tipo: 'fechahora' }, { k: 'clase_fecha', t: 'Clase del', tipo: 'fechahora' },
+      { k: 'clase', t: 'Clase' }, { k: 'coach', t: 'Coach' }, { k: 'sucursal', t: 'Sucursal' }, { k: 'cliente', t: 'Cliente' },
+      { k: 'estrellas', t: 'Estrellas', tipo: 'num' }, { k: 'comentario', t: 'Comentario' },
     ],
   },
   plataformas: {
@@ -479,7 +509,7 @@ export async function precargarSucursales(ids: (string | null)[], pedir: (sucurs
   await Promise.all([trabajador(), trabajador()])
 }
 
-const TIPO_EXCEL: Record<string, TipoDato> = { pesos: 'pesos', num: 'num', pct: 'num', fecha: 'fecha', fechahora: 'fechahora' }
+const TIPO_EXCEL: Record<string, TipoDato> = { pesos: 'pesos', num: 'num', pct: 'num', fecha: 'fecha', fechahora: 'fechahora', estrellas: 'decimal' }
 const ES_ESTATUS = new Set(['estatus', 'estado', 'movimiento', 'plataforma', 'nuevo', 'automatica'])
 
 export async function descargarReporte(cfg: ConfigReporte, r: Reporte, f: FiltrosReporte, sucursalNombre: string, formato: 'xlsx' | 'csv', generadoPor?: string) {
@@ -490,7 +520,7 @@ export async function descargarReporte(cfg: ConfigReporte, r: Reporte, f: Filtro
   const columnas: ColumnaExcel[] = cfg.excel.map((c, i) => ({
     titulo: c.t, valor: (x: any) => x[c.k],
     tipo: ES_ESTATUS.has(c.k) ? 'estatus' : c.tipo ? TIPO_EXCEL[c.tipo] : 'texto',
-    ancho: ['cliente', 'productos', 'email', 'concepto', 'paquete', 'clase', 'coach', 'motivo'].includes(c.k) ? 26 : undefined,
+    ancho: c.k === 'comentario' ? 50 : ['cliente', 'productos', 'email', 'concepto', 'paquete', 'clase', 'coach', 'motivo'].includes(c.k) ? 26 : undefined,
     total: totales.has(c.k) ? 'suma' : i === 0 ? 'conteo' : undefined,
   }))
   const kpis: KpiExcel[] = r.kpis.map(k => {
@@ -500,9 +530,10 @@ export async function descargarReporte(cfg: ConfigReporte, r: Reporte, f: Filtro
   })
   const PESOS_EXTRA = new Set(['Venta', 'Costo', 'Margen', 'Total a pagar'])
   // La base regresa las columnas en orden alfabético: este es el orden en que se leen
-  const ORDEN = ['Producto', 'Coach', 'Nivel', 'Piezas', 'Clases', 'Asistentes', 'Pendientes de checar', 'Venta', 'Costo', 'Margen', 'Margen %', 'Total a pagar']
+  const ORDEN = ['Producto', 'Coach', 'Clase', 'Nivel', 'Piezas', 'Clases', 'Asistentes', 'Pendientes de checar', 'Venta', 'Costo', 'Margen', 'Margen %', 'Total a pagar',
+                 'Calificaciones', 'Promedio', '1 o 2 estrellas']
   const ordenar = (ks: string[]) => [...ks].sort((a, b) => (ORDEN.indexOf(a) + 1 || 99) - (ORDEN.indexOf(b) + 1 || 99))
-  const cuentaDe = (t: string) => /producto/i.test(t) ? 'Piezas' : /coach|clase/i.test(t) ? 'Clases' : 'Registros'
+  const cuentaDe = (t: string) => /calific/i.test(t) ? 'Calificaciones' : /producto/i.test(t) ? 'Piezas' : /coach|clase/i.test(t) ? 'Clases' : 'Registros'
   await descargarExcelNavy({
     titulo: cfg.titulo, descripcion: cfg.descripcion,
     periodo: rangoTexto(r.periodo.desde, r.periodo.hasta), sucursal: sucursalNombre, generadoPor,
@@ -517,8 +548,8 @@ export async function descargarReporte(cfg: ConfigReporte, r: Reporte, f: Filtro
       titulo: h.t, filas: h.filas,
       columnas: ordenar(Object.keys(h.filas[0])).map((k, i) => ({
         titulo: k, valor: (x: any) => x[k], ancho: i === 0 ? 26 : Math.max(14, k.length + 4),
-        tipo: (PESOS_EXTRA.has(k) ? 'pesos' : k.endsWith('%') ? 'pct' : typeof h.filas[0][k] === 'number' ? 'num' : 'texto') as TipoDato,
-        total: PESOS_EXTRA.has(k) || ['Piezas', 'Clases', 'Asistentes'].includes(k) ? 'suma' as const : i === 0 ? 'conteo' as const : undefined,
+        tipo: (PESOS_EXTRA.has(k) ? 'pesos' : k.endsWith('%') ? 'pct' : k === 'Promedio' ? 'decimal' : typeof h.filas[0][k] === 'number' ? 'num' : 'texto') as TipoDato,
+        total: PESOS_EXTRA.has(k) || ['Piezas', 'Clases', 'Asistentes', 'Calificaciones', '1 o 2 estrellas'].includes(k) ? 'suma' as const : i === 0 ? 'conteo' as const : undefined,
       })),
     })),
     archivo: nombre,

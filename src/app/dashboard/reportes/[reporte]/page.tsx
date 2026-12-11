@@ -13,7 +13,8 @@ import {
 } from '@/lib/reportes'
 import { Aviso, BarraFiltros, Barras, Chip, Encabezado, Entrada, Fila, Filtro, Paginacion, Tarjeta, usePeriodo, useUltimo } from '@/components/reportes/ReporteUI'
 
-const valorKpi = (k: Kpi) => k.v == null ? '—' : k.f === 'pesos' ? pesosCorto(k.v) : k.f === 'pct' ? `${k.v}%` : Number(k.v).toLocaleString('es-MX')
+const valorKpi = (k: Kpi) => k.v == null ? '—' : k.f === 'pesos' ? pesosCorto(k.v) : k.f === 'pct' ? `${k.v}%`
+  : k.f === 'estrellas' ? `${Number(k.v).toFixed(1)} ★` : Number(k.v).toLocaleString('es-MX')
 
 export default function ReportePage() {
   const { reporte: id } = useParams<{ reporte: string }>()
@@ -185,6 +186,19 @@ function QuienLlego({ f }: { f: Record<string, any> }) {
 
 const alinear = (c: Columna) => ['pesos', 'num', 'pct', 'cambio'].includes(c.tipo)
 
+// Estrellas: ★★★★☆ con el número (en el reporte de clases, el promedio y cuántas calificaciones)
+function Estrellas({ v, n }: { v: number | null | undefined; n?: number }) {
+  if (v == null || !Number(v)) return <span className="text-gray-300">—</span>
+  const llenas = Math.round(Number(v))
+  return (
+    <span className="whitespace-nowrap" title={n != null ? `${Number(v).toFixed(1)} de 5 · ${n} ${n === 1 ? 'calificación' : 'calificaciones'}` : `${v} de 5`}>
+      <span className="tracking-[-1px] text-amber-400">{'★'.repeat(llenas)}</span><span className="tracking-[-1px] text-gray-200">{'★'.repeat(Math.max(0, 5 - llenas))}</span>
+      <span className="ml-1 text-xs font-bold tabular-nums text-gray-700">{Number(v).toFixed(1)}</span>
+      {n != null && n > 0 && <span className="ml-0.5 text-[11px] text-gray-400">({n})</span>}
+    </span>
+  )
+}
+
 function celda(c: Columna, f: Record<string, any>, abrirCliente: (id: string) => void) {
   const v = f[c.k]
   const sub = c.sub && f[c.sub] ? <span className="block truncate text-xs font-normal text-gray-500">{f[c.sub]}</span> : null
@@ -209,6 +223,7 @@ function celda(c: Columna, f: Record<string, any>, abrirCliente: (id: string) =>
       )
     }
     case 'canales': return <QuienLlego f={f} />
+    case 'estrellas': return <Estrellas v={v} n={c.k === 'calificacion' ? f.resenas : undefined} />
     case 'cliente': return (
       <>
         {f.cliente_id

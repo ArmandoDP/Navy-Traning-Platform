@@ -149,10 +149,11 @@ export function Tarjeta({ i, titulo, valor, pie, positivo, oscuro }: { i: number
 }
 
 /** Barras horizontales que crecen al aparecer */
-export function Barras({ i, titulo, items, formato }: { i: number; titulo: string; items: { n: string; v: number; c?: number }[]; formato: 'pesos' | 'num' | 'pct' }) {
+export function Barras({ i, titulo, items, formato }: { i: number; titulo: string; items: { n: string; v: number; c?: number }[]; formato: 'pesos' | 'num' | 'pct' | 'estrellas' }) {
   const max = Math.max(...items.map(x => Number(x.v) || 0), 1)
   const tonos = ['#171B24', '#374151', '#4B5563', '#6B7280', '#9CA3AF', '#D1D5DB']
-  const fmt = (v: number) => formato === 'pesos' ? pesosCorto(v) : formato === 'pct' ? `${v ?? 0}%` : Number(v || 0).toLocaleString('es-MX')
+  const fmt = (v: number) => formato === 'pesos' ? pesosCorto(v) : formato === 'pct' ? `${v ?? 0}%`
+    : formato === 'estrellas' ? `${Number(v || 0).toFixed(1)} ★` : Number(v || 0).toLocaleString('es-MX')
   return (
     <Entrada i={i + 6} className="flex flex-col gap-2.5 rounded-[18px] border border-gray-200 bg-white p-4">
       <h2 className="text-sm font-extrabold text-gray-900">{titulo}</h2>
@@ -165,7 +166,7 @@ export function Barras({ i, titulo, items, formato }: { i: number; titulo: strin
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-gray-100">
             <motion.div className="h-2 rounded-full" style={{ background: tonos[Math.min(j, tonos.length - 1)] }}
-              initial={{ width: 0 }} animate={{ width: `${Math.max(1.5, (formato === 'pct' ? Math.min(100, g.v || 0) : (g.v || 0) / max * 100))}%` }}
+              initial={{ width: 0 }} animate={{ width: `${Math.max(1.5, (formato === 'pct' ? Math.min(100, g.v || 0) : formato === 'estrellas' ? (g.v || 0) / 5 * 100 : (g.v || 0) / max * 100))}%` }}
               transition={{ ...SUAVE, duration: 0.6, delay: 0.15 + j * 0.04 }} />
           </div>
         </div>

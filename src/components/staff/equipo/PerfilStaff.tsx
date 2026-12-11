@@ -28,6 +28,7 @@ export default function PerfilStaff({ staffId, isOpen, onClose, onEditar, onCamb
   const [tab, setTab] = useState<Tab>('resumen')
   const [error, setError] = useState<string | null>(null)
   const [accion, setAccion] = useState<null | 'estatus' | 'eliminar'>(null)
+  const [calif, setCalif] = useState<{ promedio: number | null; total: number; lista: any[] } | null>(null)
 
   const cargar = async () => {
     if (!staffId) return
@@ -38,11 +39,18 @@ export default function PerfilStaff({ staffId, isOpen, onClose, onEditar, onCamb
       backend(`/staff-admin/perfil/${staffId}`).catch((e: any) => { setError(e.message); return null }),
     ])
     setEmp(data); setDatos(d)
+    // Calificaciones de sus clases en la app: promedio y total de siempre + las últimas para ver el reparto y comentarios
+    const [{ data: resumenCal }, { data: ultimas }] = await Promise.all([
+      supabase.from('calificacion_coaches').select('promedio, total').eq('staff_id', staffId).maybeSingle(),
+      supabase.from('reseñas').select('id, rating, comentario, created_at, clases(nombre_clase, horario), clientes(nombre_completo)')
+        .eq('staff_id', staffId).gte('rating', 1).lte('rating', 5).order('created_at', { ascending: false }).limit(300),
+    ])
+    setCalif({ promedio: resumenCal?.promedio != null ? Number(resumenCal.promedio) : null, total: resumenCal?.total || 0, lista: ultimas || [] })
   }
 
   useEffect(() => {
     if (!isOpen || !staffId) return
-    setEmp(null); setDatos(null); setTab('resumen'); setAccion(null)
+    setEmp(null); setDatos(null); setCalif(null); setTab('resumen'); setAccion(null)
     cargar()
   }, [isOpen, staffId]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -92,7 +100,8 @@ export default function PerfilStaff({ staffId, isOpen, onClose, onEditar, onCamb
 
   const stats: [string, string][] = esCoach
     ? [['Clases', `${r.clases_impartidas ?? 0} de ${r.clases_programadas ?? 0}`], ['Asistentes prom.', r.asistentes_promedio != null ? String(r.asistentes_promedio) : '—'],
-       ['Por revisar', String(r.sin_checar ?? 0)], ['Días checados', String(r.dias ?? 0)]]
+       ['Por revisar', String(r.sin_checar ?? 0)],
+       ['Calificación', calif?.promedio != null ? `★ ${calif.promedio.toFixed(1)} (${calif.total})` : calif ? 'Sin calificar' : '…']]
     : [['Días', String(r.dias ?? 0)], ['Horas', `${r.horas ?? 0} h`],
        ['Turno hoy', datos?.horario?.hoy?.length
           ? `${horaCorta12(datos.horario.hoy[0].entrada)} – ${horaCorta12(datos.horario.hoy[0].salida)}${datos.horario.hoy.length > 1 ? ` +${datos.horario.hoy.length - 1}` : ''}`
@@ -152,7 +161,7 @@ export default function PerfilStaff({ staffId, isOpen, onClose, onEditar, onCamb
 
                 <div className="min-h-0 flex-1 overflow-y-auto">
                   {error && <p className="m-5 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
-                  {tab === 'resumen' && <Resumen emp={emp} datos={datos} esCoach={esCoach} />}
+                  {tab === 'resumen' && <Resumen emp={emp} datos={datos} esCoach={esCoach} calif={calif} />}
                   {tab === 'clases' && <StaffTabClases empleado={emp} />}
                   {tab === 'checadas' && <Checadas lista={datos?.checadas || []} />}
                   {tab === 'pago' && <Pago emp={emp} datos={datos} direccion={direccion} onEditar={() => onEditar(emp)} />}
@@ -204,7 +213,7 @@ export default function PerfilStaff({ staffId, isOpen, onClose, onEditar, onCamb
 }
 
 // ── Resumen ──────────────────────────────────────────────────────────────────
-function Resumen({ emp, datos, esCoach }: { emp: any; datos: any; esCoach: boolean }) {
+function Resumen({ emp, datos, esCoach, calif }: { emp: any; datos: any; esCoach: boolean; calif: { promedio: number | null; total: number; lista: any[] } | null }) {
   if (!datos) return <p className="p-6 text-sm text-gray-400">Cargando…</p>
   const pendientes = (datos.clases || []).filter((c: any) => ['sin_checar', 'revisar'].includes(c.estado))
   return (
@@ -214,6 +223,10 @@ function Resumen({ emp, datos, esCoach }: { emp: any; datos: any; esCoach: boole
           <AlertTriangle size={16} className="mt-0.5 shrink-0" />
           <span>{pendientes.length} clase{pendientes.length === 1 ? '' : 's'} sin checar. Revísala{pendientes.length === 1 ? '' : 's'} antes de cerrar la quincena.</span>
         </div>
+      )}
+      {esCoach && calif && (
+        <Calificaciones lista={calif.lista} total={calif.total} promedio={calif.promedio} conClase
+          vacio="Todavía nadie ha calificado sus clases. Al terminar una clase, a los clientes que llegaron les sale el aviso en la app." />
       )}
       <p className="text-sm font-black text-gray-900">Esta quincena · {etiquetaQuincena(datos.quincena?.inicio, datos.quincena?.fin)}</p>
 
@@ -380,6 +393,64 @@ function Datos({ emp, onRefresh }: { emp: any; onRefresh: () => void }) {
         <input ref={ref} type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" className="hidden"
           onChange={e => { const fl = e.target.files?.[0]; if (fl && tipo) subir(fl, tipo); e.target.value = '' }} />
       </div>
+    </div>
+  )
+}
+
+// ── Calificaciones de la app (1 a 5 estrellas) ───────────────────────────────
+function Estrellitas({ v, size = 'text-sm' }: { v: number; size?: string }) {
+  const n = Math.round(v)
+  return <span className={`${size} tracking-[-1px]`}><span className="text-amber-400">{'★'.repeat(n)}</span><span className="text-gray-200">{'★'.repeat(Math.max(0, 5 - n))}</span></span>
+}
+
+function Calificaciones({ lista, total, promedio, vacio, conClase }: {
+  lista: any[]; total?: number; promedio?: number | null; vacio: string; conClase?: boolean
+}) {
+  const n = total ?? lista.length
+  const prom = promedio ?? (lista.length ? lista.reduce((s, r) => s + Number(r.rating || 0), 0) / lista.length : null)
+  const reparto = [5, 4, 3, 2, 1].map(e => ({ e, k: lista.filter(r => r.rating === e).length }))
+  const comentarios = lista.filter(r => (r.comentario || '').trim()).slice(0, 8)
+  const fecha = (f: string) => new Date(f).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', timeZone: 'America/Mexico_City' })
+  return (
+    <div className="rounded-[18px] border border-gray-200 p-4">
+      <p className="text-sm font-black text-gray-900">Calificación de los clientes</p>
+      {!n || prom == null ? <p className="mt-1.5 text-xs text-gray-400">{vacio}</p> : (
+        <>
+          <div className="mt-2.5 flex items-center gap-5">
+            <div className="shrink-0 text-center">
+              <b className="block text-[34px] font-black leading-none tabular-nums text-gray-900">{prom.toFixed(1)}</b>
+              <Estrellitas v={prom} />
+              <p className="text-[11px] text-gray-500">{n} {n === 1 ? 'calificación' : 'calificaciones'}</p>
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              {reparto.map(x => (
+                <div key={x.e} className="flex items-center gap-2 text-[11px] text-gray-500">
+                  <span className="w-6 shrink-0 tabular-nums">{x.e} ★</span>
+                  <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100">
+                    <motion.span className="block h-full rounded-full" style={{ background: x.e <= 2 ? '#e11d48' : '#171B24' }}
+                      initial={{ width: 0 }} animate={{ width: `${lista.length ? (x.k / lista.length) * 100 : 0}%` }} transition={{ duration: 0.5 }} />
+                  </span>
+                  <span className="w-6 shrink-0 text-right tabular-nums">{x.k}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          {comentarios.length > 0 && (
+            <div className="mt-3 space-y-2 border-t border-gray-100 pt-3">
+              {comentarios.map((r, i) => (
+                <div key={r.id || i} className="rounded-xl bg-gray-50 px-3 py-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-gray-500">
+                    <span className="truncate"><b className="text-gray-800">{r.clientes?.nombre_completo || 'Cliente'}</b>
+                      {conClase && r.clases?.nombre_clase ? ` · ${r.clases.nombre_clase.trim()}` : ''}</span>
+                    <span className="flex shrink-0 items-center gap-1.5"><Estrellitas v={r.rating} size="text-xs" />{r.created_at ? fecha(r.created_at) : ''}</span>
+                  </div>
+                  <p className="mt-0.5 text-[13px] text-gray-700">“{r.comentario.trim()}”</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
     </div>
   )
 }

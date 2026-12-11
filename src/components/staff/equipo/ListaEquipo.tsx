@@ -1,6 +1,7 @@
 'use client'
 // src/components/staff/equipo/ListaEquipo.tsx
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { supabase } from '@/lib/supabase'
 import { motion } from 'framer-motion'
 import { Search } from 'lucide-react'
 import { NEGRO, grupo, puesto, pagoDe, nombreCompleto, iniciales, hora, quitarAcentos, Grupo } from './util'
@@ -21,6 +22,12 @@ export default function ListaEquipo({ staff, resumen, onVer }:
   { staff: any[]; resumen: Record<string, any>; onVer: (s: any) => void }) {
   const [filtro, setFiltro] = useState<Filtro>('todos')
   const [busqueda, setBusqueda] = useState('')
+  // Calificación de cada coach (promedio de lo que califican los clientes en la app)
+  const [calif, setCalif] = useState<Record<string, { promedio: number; total: number }>>({})
+  useEffect(() => {
+    supabase.from('calificacion_coaches').select('staff_id, promedio, total')
+      .then(({ data }: { data: any }) => setCalif(Object.fromEntries((data || []).map((c: any) => [c.staff_id, { promedio: Number(c.promedio), total: c.total }]))))
+  }, [])
 
   const activos = staff.filter(s => (s.estatus || 'Activo') === 'Activo')
   const cuenta = (f: Filtro) =>
@@ -69,17 +76,17 @@ export default function ListaEquipo({ staff, resumen, onVer }:
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto rounded-[18px] border border-gray-200 bg-white shadow-sm">
-        <table className="w-full min-w-[900px] text-sm">
+        <table className="w-full min-w-[980px] text-sm">
           <thead className="sticky top-0 z-10 bg-white">
             <tr className="border-b border-gray-100 text-left text-[11px] font-bold text-gray-400">
               <th className="px-4 py-3">Persona</th><th className="px-4 py-3">Puesto</th><th className="px-4 py-3">Sucursales</th>
               <th className="px-4 py-3">Pago</th><th className="px-4 py-3">App</th><th className="px-4 py-3">Ahora</th>
-              <th className="px-4 py-3">Esta quincena</th>
+              <th className="px-4 py-3">Esta quincena</th><th className="px-4 py-3">Calificación</th>
             </tr>
           </thead>
           <tbody>
             {lista.length === 0 && (
-              <tr><td colSpan={7} className="px-4 py-10 text-center text-gray-400">No hay nadie con ese filtro.</td></tr>
+              <tr><td colSpan={8} className="px-4 py-10 text-center text-gray-400">No hay nadie con ese filtro.</td></tr>
             )}
             {lista.map((s, i) => {
               const r = resumen[s.id] || {}
@@ -137,6 +144,14 @@ export default function ListaEquipo({ staff, resumen, onVer }:
                     ) : (
                       <span className="text-[13px] font-bold text-gray-900">{r.dias ?? 0} días · {r.horas ?? 0} h</span>
                     )}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    {esCoach && calif[s.id] ? (
+                      <span className="whitespace-nowrap text-[13px] font-bold text-gray-900" title={`${calif[s.id].promedio.toFixed(1)} de 5 · ${calif[s.id].total} calificaciones`}>
+                        <span className="text-amber-400">★</span> {calif[s.id].promedio.toFixed(1)}
+                        <span className="ml-1 text-[11px] font-semibold text-gray-400">({calif[s.id].total})</span>
+                      </span>
+                    ) : <span className="text-gray-300">—</span>}
                   </td>
                 </motion.tr>
               )

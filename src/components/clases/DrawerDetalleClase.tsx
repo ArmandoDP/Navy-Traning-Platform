@@ -37,6 +37,7 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
   const [enEspera,          setEnEspera]          = useState(0)
   const [checkingIn,        setCheckingIn]        = useState<string | null>(null)
   const [historialClientes, setHistorialClientes] = useState<Record<string, number>>({})
+  const [resenas,           setResenas]           = useState<any[]>([])      // calificaciones de la app
   const [sincronizado,      setSincronizado]      = useState(false)
   const [toastError,        setToastError]        = useState(false)
   const [toastMsg,          setToastMsg]          = useState('')
@@ -62,7 +63,7 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
     if (!claseId) return
     if (!yaCargo.current) setLoading(true)
     try {
-      const [{ data: claseData }, { data: reservasData }, { data: asistData }, { data: spotsCRM }, { count: espera }, hist] = await Promise.all([
+      const [{ data: claseData }, { data: reservasData }, { data: asistData }, { data: spotsCRM }, { count: espera }, hist, { data: resData }] = await Promise.all([
         supabase.from('clases')
           .select('*, totalpass_occurrence_uuid, wellhub_slot_id, publicar_wellhub, staff(id, nombre, primer_apellido, nivel, foto_url), categorias_clase(nombre, color), sucursales(nombre)')
           .eq('id', claseId).single(),
@@ -84,6 +85,9 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
         // Cuántas veces ha venido cada cliente de la clase: la base regresa solo los números
         // (antes se descargaba cada asistencia de cada cliente, en cada cambio en vivo)
         supabase.rpc('asistencias_por_clase', { p_clase: claseId }),
+        // Lo que calificaron los clientes en la app (estrellas y comentario)
+        supabase.from('reseñas').select('id, rating, comentario, created_at, clientes(nombre_completo)')
+          .eq('clase_id', claseId).gte('rating', 1).lte('rating', 5).order('created_at', { ascending: false }),
       ])
 
       if (claseData) setClase(claseData)
@@ -95,6 +99,7 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
         lugar: r.room_spots?.numero ?? r.spot_numero ?? (r.estatus === 'Cancelada' ? null : (lugarCRM[r.cliente_id] ?? null)),
       })))
       if (asistData) setAsistencias(asistData)
+      setResenas(resData || [])
       setEnEspera(espera || 0)
 
       // Historial de asistencias totales por cliente
@@ -119,7 +124,7 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
   useEffect(() => {
     if (!isOpen || !claseId) return
     yaCargo.current = false
-    setTab('detalle'); setClase(null); setReservas([]); setAsistencias([]); setSincronizado(false)
+    setTab('detalle'); setClase(null); setReservas([]); setAsistencias([]); setResenas([]); setSincronizado(false)
     fetchData()
     // En vivo: reservas, asistencias, lista de espera y la propia clase
     let espera: ReturnType<typeof setTimeout> | null = null
@@ -496,6 +501,11 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
                 </div>
               </div>
 
+              {/* Calificación (solo cuando la clase ya empezó: antes no hay nada que calificar) */}
+              {(claseIniciada || resenas.length > 0) && (
+                <Calificaciones lista={resenas} vacio="Nadie la ha calificado todavía. A los que llegaron les sale el aviso en la app al terminar." />
+              )}
+
               {/* Plataformas */}
               <div className="rounded-[18px] border border-gray-200 p-4">
                 <p className="mb-1 text-sm font-black text-gray-900">Plataformas</p>
@@ -575,6 +585,64 @@ export default function DrawerDetalleClase({ isOpen, claseId, onClose, onSuccess
       <ModalAgregarClienteClase isOpen={modalAgregar} clase={clase} reservas={reservas}
         onClose={() => setModalAgregar(false)} onSuccess={async () => { await fetchData(); onSuccess() }} />
     </>
+  )
+}
+
+// ── Calificaciones de la app (1 a 5 estrellas) ───────────────────────────────
+function Estrellitas({ v, size = 'text-sm' }: { v: number; size?: string }) {
+  const n = Math.round(v)
+  return <span className={`${size} tracking-[-1px]`}><span className="text-amber-400">{'★'.repeat(n)}</span><span className="text-gray-200">{'★'.repeat(Math.max(0, 5 - n))}</span></span>
+}
+
+function Calificaciones({ lista, total, promedio, vacio, conClase }: {
+  lista: any[]; total?: number; promedio?: number | null; vacio: string; conClase?: boolean
+}) {
+  const n = total ?? lista.length
+  const prom = promedio ?? (lista.length ? lista.reduce((s, r) => s + Number(r.rating || 0), 0) / lista.length : null)
+  const reparto = [5, 4, 3, 2, 1].map(e => ({ e, k: lista.filter(r => r.rating === e).length }))
+  const comentarios = lista.filter(r => (r.comentario || '').trim()).slice(0, 8)
+  const fecha = (f: string) => new Date(f).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', timeZone: 'America/Mexico_City' })
+  return (
+    <div className="rounded-[18px] border border-gray-200 p-4">
+      <p className="text-sm font-black text-gray-900">Calificación de los clientes</p>
+      {!n || prom == null ? <p className="mt-1.5 text-xs text-gray-400">{vacio}</p> : (
+        <>
+          <div className="mt-2.5 flex items-center gap-5">
+            <div className="shrink-0 text-center">
+              <b className="block text-[34px] font-black leading-none tabular-nums text-gray-900">{prom.toFixed(1)}</b>
+              <Estrellitas v={prom} />
+              <p className="text-[11px] text-gray-500">{n} {n === 1 ? 'calificación' : 'calificaciones'}</p>
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              {reparto.map(x => (
+                <div key={x.e} className="flex items-center gap-2 text-[11px] text-gray-500">
+                  <span className="w-6 shrink-0 tabular-nums">{x.e} ★</span>
+                  <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100">
+                    <motion.span className="block h-full rounded-full" style={{ background: x.e <= 2 ? '#e11d48' : '#171B24' }}
+                      initial={{ width: 0 }} animate={{ width: `${lista.length ? (x.k / lista.length) * 100 : 0}%` }} transition={{ duration: 0.5 }} />
+                  </span>
+                  <span className="w-6 shrink-0 text-right tabular-nums">{x.k}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          {comentarios.length > 0 && (
+            <div className="mt-3 space-y-2 border-t border-gray-100 pt-3">
+              {comentarios.map((r, i) => (
+                <div key={r.id || i} className="rounded-xl bg-gray-50 px-3 py-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-gray-500">
+                    <span className="truncate"><b className="text-gray-800">{r.clientes?.nombre_completo || 'Cliente'}</b>
+                      {conClase && r.clases?.nombre_clase ? ` · ${r.clases.nombre_clase.trim()}` : ''}</span>
+                    <span className="flex shrink-0 items-center gap-1.5"><Estrellitas v={r.rating} size="text-xs" />{r.created_at ? fecha(r.created_at) : ''}</span>
+                  </div>
+                  <p className="mt-0.5 text-[13px] text-gray-700">“{r.comentario.trim()}”</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
   )
 }
 

@@ -16,6 +16,17 @@ const CANALES = ['Navy', 'Wellhub', 'TotalPass', 'Fitpass', 'Clase muestra']
 const COACHES_VISIBLES = 8
 const h12 = (h: number) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`
 
+// Calificación de la app (1 a 5 estrellas) y cuántas la calificaron
+function Calif({ v, n }: { v: number | null | undefined; n?: number }) {
+  if (v == null) return <span className="text-gray-300">—</span>
+  return (
+    <span className="flex items-center gap-1" title={`${Number(v).toFixed(1)} de 5${n ? ` · ${n} ${n === 1 ? 'calificación' : 'calificaciones'}` : ''}`}>
+      <Star size={12} className="fill-amber-400 text-amber-400" />{Number(v).toFixed(1)}
+      {!!n && <span className="text-[11px] text-gray-400">({n})</span>}
+    </span>
+  )
+}
+
 export default function OperacionPage() {
   const t = useTablero<Operacion>(pedirOperacion)
   const { datos, cargando, periodo, sucursalId, sucursalNombre } = t
@@ -138,7 +149,7 @@ export default function OperacionPage() {
             <table className="w-full min-w-[460px] text-[13px]">
               <thead>
                 <tr className="text-left text-[10px] font-extrabold uppercase tracking-wide text-gray-400">
-                  {['Clase', 'Veces', 'Asistentes por clase', 'Ocupación', 'No-show'].map(h => <th key={h} className="px-2 py-2">{h}</th>)}
+                  {['Clase', 'Veces', 'Asistentes por clase', 'Ocupación', 'No-show', 'Calificación'].map(h => <th key={h} className="px-2 py-2">{h}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -156,6 +167,7 @@ export default function OperacionPage() {
                     <td className="px-2 py-2.5 tabular-nums">{Number(c.promedio).toLocaleString('es-MX', { maximumFractionDigits: 1 })}</td>
                     <td className="px-2 py-2.5 font-bold tabular-nums text-gray-900">{pct(c.ocupacion)}</td>
                     <td className="px-2 py-2.5 tabular-nums text-gray-600">{pct(c.no_show)}</td>
+                    <td className="px-2 py-2.5 tabular-nums"><Calif v={(c as any).rating} n={(c as any).resenas} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -213,8 +225,7 @@ export default function OperacionPage() {
                       </span>
                     </td>
                     <td className="px-2 py-2.5 tabular-nums">{c.costo_asistente == null ? '—' : dinero(c.costo_asistente)}</td>
-                    <td className="px-2 py-2.5 tabular-nums">{c.rating == null ? <span className="text-gray-300">—</span>
-                      : <span className="flex items-center gap-1"><Star size={12} className="fill-amber-400 text-amber-400" />{Number(c.rating).toFixed(1)}</span>}</td>
+                    <td className="px-2 py-2.5 tabular-nums"><Calif v={c.rating} n={(c as any).resenas} /></td>
                     <td className="px-2 py-2.5 tabular-nums">{c.checo == null ? '—'
                       : <><Punto s={c.checo >= 95 ? 'verde' : c.checo >= 80 ? 'amarillo' : 'rojo'} />{pct(c.checo)}</>}</td>
                   </tr>
