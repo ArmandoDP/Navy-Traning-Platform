@@ -160,6 +160,29 @@ export default function ReportePage() {
   )
 }
 
+// "Quién llegó": barrita por canal (sobre los lugares de la clase) y cuántos de cada uno
+const CANALES_CLASE: [string, string, string][] = [
+  ['navy', 'Navy', '#171B24'], ['wellhub', 'Wellhub', '#E5197A'], ['totalpass', 'TotalPass', '#2563EB'],
+  ['fitpass', 'Fitpass', '#F97316'], ['muestra', 'Muestra', '#8B5CF6'],
+]
+function QuienLlego({ f }: { f: Record<string, any> }) {
+  const lugares = Math.max(1, Number(f.cupo) || 0, Number(f.llegaron) || 0)
+  const hay = CANALES_CLASE.filter(([k]) => Number(f[k]) > 0)
+  if (!hay.length) return <span className="text-gray-300">—</span>
+  return (
+    <span className="block" title={hay.map(([k, n]) => `${n}: ${f[k]}`).join(' · ')}>
+      <span className="flex h-1.5 w-full max-w-[150px] gap-px overflow-hidden rounded-full bg-gray-100">
+        {hay.map(([k, , color]) => <span key={k} className="block h-full" style={{ width: `${(Number(f[k]) / lugares) * 100}%`, background: color }} />)}
+      </span>
+      <span className="mt-1 block truncate text-[11px] text-gray-500">
+        {hay.map(([k, n, color], i) => (
+          <span key={k}>{i > 0 && ' · '}<i className="mr-0.5 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: color }} />{n} <b className="text-gray-800">{f[k]}</b></span>
+        ))}
+      </span>
+    </span>
+  )
+}
+
 const alinear = (c: Columna) => ['pesos', 'num', 'pct', 'cambio'].includes(c.tipo)
 
 function celda(c: Columna, f: Record<string, any>, abrirCliente: (id: string) => void) {
@@ -185,6 +208,7 @@ function celda(c: Columna, f: Record<string, any>, abrirCliente: (id: string) =>
         </span>
       )
     }
+    case 'canales': return <QuienLlego f={f} />
     case 'cliente': return (
       <>
         {f.cliente_id

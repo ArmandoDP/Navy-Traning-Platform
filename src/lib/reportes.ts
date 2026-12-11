@@ -211,7 +211,7 @@ export interface Reporte {
   kpis: Kpi[]; grupos: GrupoR[]; hojas: { t: string; filas: Record<string, any>[] }[]
   total: number; filas: Record<string, any>[]; por_pagina: number
 }
-export type TipoCol = 'texto' | 'pesos' | 'num' | 'pct' | 'cambio' | 'fecha' | 'fechahora' | 'chip' | 'cliente' | 'ocupacion'
+export type TipoCol = 'texto' | 'pesos' | 'num' | 'pct' | 'cambio' | 'fecha' | 'fechahora' | 'chip' | 'cliente' | 'ocupacion' | 'canales'
 export interface Columna { k: string; t: string; tipo: TipoCol; sub?: string; ancho?: string; fuerte?: boolean }
 export interface ColExcel { k: string; t: string; tipo?: 'pesos' | 'fecha' | 'fechahora' | 'num' | 'pct' }
 export interface FiltroCfg { campo: string; etiqueta: string; opciones?: { v: string; l: string }[]; deGrupo?: number }
@@ -362,7 +362,7 @@ export const REPORTES_CFG: Record<string, ConfigReporte> = {
   },
   clases: {
     id: 'clases', titulo: 'Clases y ocupación', buscar: 'Clase, coach o room', vacio: 'No hubo clases en este periodo.',
-    descripcion: 'Clases ya dadas (sin Open Gym ni canceladas): lugares, reservas, quién llegó y no-shows.',
+    descripcion: 'Clases ya dadas (sin Open Gym ni canceladas): lugares, reservas, quién llegó (miembros Navy o plataformas) y no-shows.',
     glosario: [
       ['Fecha y hora', 'Cuándo fue la clase. Solo clases que ya pasaron, sin Open Gym ni canceladas.'],
       ['Clase / Coach / Room', 'Qué clase, quién la dio y en qué salón.'],
@@ -371,19 +371,25 @@ export const REPORTES_CFG: Record<string, ConfigReporte> = {
       ['Llegaron', 'Cuántas personas sí llegaron (con check-in).'],
       ['No-show', 'Personas que reservaron y no llegaron.'],
       ['Ocupación %', 'Llegaron ÷ Lugares. 100% = clase llena.'],
+      ['Navy / Wellhub / TotalPass / Fitpass / Clase muestra', 'De los que llegaron, cuántos eran miembros Navy (con plan) y cuántos vinieron por cada plataforma o a su clase muestra. Suman lo mismo que "Llegaron".'],
+      ['Ocupación Navy % / Ocupación plataformas %', 'Qué parte de los lugares llenaron los miembros Navy y qué parte las plataformas (Wellhub + TotalPass + Fitpass). Una clase al 70% no es lo mismo si la llenan miembros que si la llenan plataformas.'],
     ],
-    totales: ['cupo', 'reservadas', 'llegaron', 'no_show'],
+    totales: ['cupo', 'reservadas', 'llegaron', 'no_show', 'navy', 'wellhub', 'totalpass', 'fitpass', 'muestra', 'plataformas'],
     filtros: [{ campo: 'coach', etiqueta: 'Coach', deGrupo: 0 }],
     columnas: [
       { k: 'fecha', t: 'Fecha', tipo: 'fechahora', ancho: '12%' }, { k: 'clase', t: 'Clase', tipo: 'texto', sub: 'room', fuerte: true, ancho: '20%' },
       { k: 'coach', t: 'Coach', tipo: 'texto' }, { k: 'sucursal', t: 'Sucursal', tipo: 'texto' },
       { k: 'cupo', t: 'Lugares', tipo: 'num' }, { k: 'llegaron', t: 'Llegaron', tipo: 'num' }, { k: 'no_show', t: 'No-show', tipo: 'num' },
-      { k: 'ocupacion', t: 'Ocupación', tipo: 'ocupacion', ancho: '14%' },
+      { k: 'ocupacion', t: 'Ocupación', tipo: 'ocupacion', ancho: '13%' },
+      { k: 'navy', t: 'Quién llegó', tipo: 'canales', ancho: '17%' },
     ],
     excel: [
       { k: 'fecha', t: 'Fecha y hora', tipo: 'fechahora' }, { k: 'clase', t: 'Clase' }, { k: 'coach', t: 'Coach' }, { k: 'room', t: 'Room' },
       { k: 'sucursal', t: 'Sucursal' }, { k: 'cupo', t: 'Lugares', tipo: 'num' }, { k: 'reservadas', t: 'Reservadas', tipo: 'num' },
       { k: 'llegaron', t: 'Llegaron', tipo: 'num' }, { k: 'no_show', t: 'No-show', tipo: 'num' }, { k: 'ocupacion', t: 'Ocupación %', tipo: 'pct' },
+      { k: 'navy', t: 'Navy', tipo: 'num' }, { k: 'wellhub', t: 'Wellhub', tipo: 'num' }, { k: 'totalpass', t: 'TotalPass', tipo: 'num' },
+      { k: 'fitpass', t: 'Fitpass', tipo: 'num' }, { k: 'muestra', t: 'Clase muestra', tipo: 'num' }, { k: 'plataformas', t: 'Plataformas (total)', tipo: 'num' },
+      { k: 'ocup_navy', t: 'Ocupación Navy %', tipo: 'pct' }, { k: 'ocup_plataformas', t: 'Ocupación plataformas %', tipo: 'pct' },
     ],
   },
   plataformas: {
