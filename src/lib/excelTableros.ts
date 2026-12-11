@@ -88,7 +88,7 @@ export async function libroDashboard(d: Dashboard, ctx: Contexto): Promise<Libro
       ['Se fueron / churn', 'Clientes cuyo plan terminó y no renovaron. Churn = % mensual de los que se van; meta menos de 6%.'],
       ['Ocupación', 'Los que llegaron ÷ los lugares de las clases.'],
       ['Nómina', 'Lo que se paga de nómina como % de lo que entró.'],
-      ['Por atender', 'Listas de hoy: clientes en riesgo, membresías que vencen en 7 días sin cobro automático, pagos fallidos y clases vacías.'],
+      ['Por atender', 'Listas de hoy: clientes en riesgo, membresías que vencen (7 y 30 días) sin cobro automático ni otro plan comprado, pagos fallidos y clases vacías.'],
     ],
     kpis: [
       { titulo: 'Ingresos', valor: R.ingresos, formato: 'pesos', oscuro: true, ...cambio(R.variacion.ingresos) },
@@ -107,6 +107,7 @@ export async function libroDashboard(d: Dashboard, ctx: Contexto): Promise<Libro
         { nombre: 'Compraron', valor: R.muestras_compraron }, { nombre: 'Siguen activos', valor: d.muestras_siguen }] : [] },
       { titulo: 'Por atender (hoy)', formato: 'num', items: [
         { nombre: 'Clientes en riesgo', valor: A.riesgo }, { nombre: 'Membresías que vencen (7 días)', valor: A.vencen },
+        { nombre: 'Membresías que vencen (30 días)', valor: (A as any).vencen_30 ?? 0 },
         { nombre: 'Clases de hoy y mañana vacías', valor: A.clases_vacias }, { nombre: 'Pagos fallidos (7 días)', valor: A.pagos_fallidos }] },
     ],
     detalle: sucursales.length ? tablaSuc : serie,
@@ -114,7 +115,7 @@ export async function libroDashboard(d: Dashboard, ctx: Contexto): Promise<Libro
       ...(sucursales.length ? [serie] : []),
       ...await listas(ctx, [
         [{ lista: 'riesgo' }, 'Clientes en riesgo', A.riesgo > 0],
-        [{ lista: 'vencen' }, 'Vencen en 7 días', A.vencen > 0],
+        [{ lista: 'vencen', extra: '30' }, 'Vencen en 30 días', ((A as any).vencen_30 ?? A.vencen) > 0],
         [{ lista: 'pagos_fallidos', desde: haceDias(7), hasta: hoyISO() }, 'Pagos fallidos 7 días', A.pagos_fallidos > 0],
         [{ lista: 'clases_vacias' }, 'Clases vacías', A.clases_vacias > 0],
       ]),

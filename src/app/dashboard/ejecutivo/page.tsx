@@ -4,7 +4,7 @@
 // y al periodo elegido, y se comparan contra el periodo correcto (este mes vs. mismos días del mes anterior, etc.).
 // Todo número que tenga una lista detrás se puede tocar: abre el panel con quiénes son (PanelDetalle).
 import { motion } from 'framer-motion'
-import { PhoneCall, Hourglass, TrendingDown, CreditCard } from 'lucide-react'
+import { PhoneCall, Hourglass, CalendarClock, TrendingDown, CreditCard } from 'lucide-react'
 import { Caja, Kpi, Delta, Punto, LeyendaSemaforo, BarraFila, Mini, Tocable, NEGRO } from '@/components/metricas/ui'
 import { Pestanas, Encabezado, useTablero, AntesDeDatos, AvisoError } from '@/components/metricas/Tablero'
 import GraficaIngresosNomina from '@/components/metricas/GraficaIngresosNomina'
@@ -105,7 +105,10 @@ export default function DashboardEjecutivo() {
         <Caja titulo="Por atender" accion="hoy">
           {[
             { icono: PhoneCall, fondo: '#FEE2E2', color: '#b91c1c', titulo: 'Clientes en riesgo', sub: 'Vienen menos y su plan vence pronto', n: A.riesgo, p: { lista: 'riesgo' } as PedidoDetalle },
-            { icono: Hourglass, fondo: '#FEF3C7', color: '#b45309', titulo: 'Membresías que vencen', sub: 'Próximos 7 días, sin cobro automático', n: A.vencen, p: { lista: 'vencen' } as PedidoDetalle },
+            { icono: Hourglass, fondo: '#FEF3C7', color: '#b45309', titulo: 'Vencen en 7 días', sub: 'Sin cobro automático ni otro plan comprado', n: A.vencen,
+              p: { lista: 'vencen', titulo: 'Membresías que vencen en 7 días' } as PedidoDetalle },
+            { icono: CalendarClock, fondo: '#FFEDD5', color: '#c2410c', titulo: 'Vencen en 30 días', sub: 'El próximo mes, misma regla', n: (A as any).vencen_30 ?? 0,
+              p: { lista: 'vencen', extra: '30', titulo: 'Membresías que vencen en 30 días' } as PedidoDetalle },
             { icono: TrendingDown, fondo: '#E0E7FF', color: '#4338ca', titulo: 'Clases de hoy y mañana vacías', sub: 'Menos del 30% reservado', n: A.clases_vacias, p: { lista: 'clases_vacias' } as PedidoDetalle },
             { icono: CreditCard, fondo: '#FCE7F3', color: '#be185d', titulo: 'Pagos fallidos', sub: 'Últimos 7 días', n: A.pagos_fallidos, p: { lista: 'pagos_fallidos', desde: haceDias(7), hasta: hoyISO() } as PedidoDetalle },
           ].map((x, i) => (

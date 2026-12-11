@@ -84,7 +84,8 @@ const CONFIG: Record<Lista, Config> = {
                    'Días sin venir': f.dias_sin_venir, 'Vence en (días)': f.vence_en, Riesgo: f.nivel, Teléfono: f.telefono }),
   },
   vencen: {
-    titulo: 'Membresías que vencen', descripcion: 'Vencen en los próximos 7 días y no tienen cobro automático. Avísales para que renueven.',
+    titulo: 'Membresías que vencen', descripcion: 'Su plan vence pronto y no tienen cobro automático ni otro plan ya comprado. Avísales para que renueven.',
+    filtros: [{ label: 'Esta semana', fn: f => f.dias <= 7 }, { label: 'Más adelante', fn: f => f.dias > 7 }],
     linea1: f => sep(f.sucursal, f.plan),
     linea2: f => sep(`Vence ${dias(f.dias)} (${fechaCorta(f.vence)})`, f.telefono),
     badge: f => f.dias <= 2 ? { texto: f.dias === 0 ? 'Hoy' : dias(f.dias), color: ROJO } : null,
