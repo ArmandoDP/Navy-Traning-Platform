@@ -213,7 +213,7 @@ export interface Reporte {
 }
 export type TipoCol = 'texto' | 'pesos' | 'num' | 'pct' | 'cambio' | 'fecha' | 'fechahora' | 'chip' | 'cliente' | 'ocupacion' | 'canales' | 'estrellas'
 export interface Columna { k: string; t: string; tipo: TipoCol; sub?: string; ancho?: string; fuerte?: boolean }
-export interface ColExcel { k: string; t: string; tipo?: 'pesos' | 'fecha' | 'fechahora' | 'num' | 'pct' }
+export interface ColExcel { k: string; t: string; tipo?: 'pesos' | 'fecha' | 'fechahora' | 'num' | 'pct' | 'estrellas' }
 export interface FiltroCfg { campo: string; etiqueta: string; opciones?: { v: string; l: string }[]; deGrupo?: number }
 export interface ConfigReporte {
   id: string; titulo: string; descripcion: string
