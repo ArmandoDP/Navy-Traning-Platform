@@ -1,8 +1,8 @@
 'use client'
 import { useState } from 'react'
-import { X, PlayCircle, Calendar } from 'lucide-react'
+import { X, PlayCircle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { useAuth } from '@/context/AuthContext'
+import { hoyCDMX } from '@/components/clientes/editar/utils'
 
 interface Props {
   isOpen: boolean
@@ -14,113 +14,54 @@ interface Props {
 
 type TipoReanudacion = 'original' | 'proporcional'
 
-export default function ModalReanudarMembresia({ isOpen, membresia, clienteId, onClose, onSuccess }: Props) {
+const sumarDias = (f: string, n: number) => {
+  const d = new Date(`${f}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+const diasEntre = (a: string, b: string) =>
+  Math.round((new Date(`${b}T12:00:00Z`).getTime() - new Date(`${a}T12:00:00Z`).getTime()) / 86400000)
+
+export default function ModalReanudarMembresia({ isOpen, membresia, onClose, onSuccess }: Props) {
   const [tipo, setTipo] = useState<TipoReanudacion>('original')
   const [loading, setLoading] = useState(false)
-  const { staff } = useAuth()
 
   if (!isOpen || !membresia) return null
 
-  // 1. OBTENER FECHAS
-  const hoy = new Date()
-  hoy.setHours(0, 0, 0, 0)
+  // Todo en hora de CDMX (igual que el backend), para que la pausa no "se corra" un día
+  const hoy = hoyCDMX()
+  const sinFecha = !membresia.fecha_fin       // pausa de una membresía que aún espera su primera reserva
+  const inicioPausa: string = membresia.fecha_inicio_pausa ? membresia.fecha_inicio_pausa.slice(0, 10) : hoy
+  const programados: number = Number(membresia.dias_pausa_programados || 0)
 
-  // Fecha fin original (sin extensiones)
-  const fechaFinOriginalStr = membresia.fecha_fin_original 
-    ? membresia.fecha_fin_original.slice(0, 10) 
-    : (membresia.fecha_fin ? membresia.fecha_fin.slice(0, 10) : hoy.toISOString().slice(0, 10))
+  // Días realmente pausados (nunca más de los que se pausaron)
+  let diasTranscurridosPausa = Math.max(0, diasEntre(inicioPausa, hoy))
+  if (programados) diasTranscurridosPausa = Math.min(diasTranscurridosPausa, programados)
 
-  // Fecha en que arrancó la pausa
-  const fechaInicioPausaStr = membresia.fecha_inicio_pausa 
-    ? membresia.fecha_inicio_pausa.slice(0, 10) 
-    : hoy.toISOString().slice(0, 10)
+  const finOriginal: string | null = membresia.fecha_fin_original
+    ? membresia.fecha_fin_original.slice(0, 10)
+    : (membresia.fecha_fin ? membresia.fecha_fin.slice(0, 10) : null)
 
-  // 2. CÁLCULO DE DÍAS TRANSCURRIDOS REALES
-  const [yP, mP, dP] = fechaInicioPausaStr.split('-').map(Number)
-  const fechaInicioPausa = new Date(yP, mP - 1, dP)
-  fechaInicioPausa.setHours(0, 0, 0, 0)
-
-  const diffTime = Math.max(0, hoy.getTime() - fechaInicioPausa.getTime())
-  const diasTranscurridosPausa = Math.floor(diffTime / (1000 * 60 * 60 * 24))
-
-  // 3. CÁLCULO DE NUEVA FECHA DE VENCIMIENTO SEGÚN LA OPCIÓN
-  const [yO, mO, dO] = fechaFinOriginalStr.split('-').map(Number)
-  
-  // Opción 1: Vigencia Original (restaura la fecha sin sumar nada)
-  const fechaOriginalObj = new Date(yO, mO - 1, dO)
-  const fechaOriginalCalculadaStr = fechaOriginalObj.toISOString().split('T')[0]
-
-  // Opción 2: Proporcional (Fecha Original + Días Reales que estuvo pausado)
-  const fechaProporcionalObj = new Date(yO, mO - 1, dO)
-  fechaProporcionalObj.setDate(fechaProporcionalObj.getDate() + diasTranscurridosPausa)
-  const fechaProporcionalCalculadaStr = fechaProporcionalObj.toISOString().split('T')[0]
-
-  // Fecha final que se guardará según la elección activa
-  const fechaFinFinalStr = tipo === 'original' ? fechaOriginalCalculadaStr : fechaProporcionalCalculadaStr
+  const fechaOriginalCalculadaStr = finOriginal
+  const fechaProporcionalCalculadaStr = finOriginal ? sumarDias(finOriginal, diasTranscurridosPausa) : null
 
   const handleReanudar = async () => {
     setLoading(true)
     try {
-      const fechaActualIso = new Date().toISOString()
-
-      // 1. Auditoría de la reanudación
-      await supabase.from('membresia_pausas').insert({
-        cliente_id: clienteId,
-        membresia_id: membresia.id,
-        dias_pausados: tipo === 'proporcional' ? diasTranscurridosPausa : 0,
-        fecha_inicio_pausa: fechaInicioPausaStr,
-        fecha_fin_original: fechaFinOriginalStr,
-        nueva_fecha_fin: fechaFinFinalStr,
-        motivo: `Reanudación (${tipo === 'original' ? 'Restaurar vigencia original' : `Ajuste proporcional de ${diasTranscurridosPausa} días`})`,
-        evento: 'REANUDAR',
-        creado_por: staff?.id || null,
+      // Todo se hace en el backend (fechas, permisos, Stripe, registro y aviso si algo falla)
+      const { data: { session } } = await supabase.auth.getSession()
+      const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/membresias/reanudar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
+        body: JSON.stringify({ membresia_id: membresia.id, tipo: sinFecha ? 'proporcional' : tipo }),
       })
-
-      // 2. Reactivar Membresía en Supabase
-      await supabase
-        .from('membresias')
-        .update({
-          estatus: 'Activa',
-          fecha_inicio_pausa: null,
-          dias_pausa_programados: 0, ...(membresia.stripe_subscription_id ? { stripe_sincronizada: false } : {}),   // el backend mueve el siguiente cobro de Stripe a la nueva fecha
-          fecha_fin: fechaFinFinalStr,
-        })
-        .eq('id', membresia.id)
-
-      // 3. Reactivar Ficha del Cliente en Supabase
-      await supabase
-        .from('clientes')
-        .update({
-          estatus: 'Activo',
-          fecha_vencimiento_membresia: fechaFinFinalStr,
-          fecha_venc_plan: fechaFinFinalStr,
-        })
-        .eq('id', clienteId)
-
-      // 4. Notificar Backend (Stripe / Canales)
-      try {
-        await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/membresias/reanudar-canal`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            membresia_id: membresia.id,
-            cliente_id: clienteId,
-            canal: membresia.origen || 'Navy',
-            stripe_subscription_id: membresia.stripe_subscription_id,
-            tipo_reanudacion: tipo,
-            dias_reales_pausa: diasTranscurridosPausa,
-            nueva_fecha_fin: fechaFinFinalStr,
-          }),
-        })
-      } catch (e) {
-        console.warn('Error notificando reanudación al backend:', e)
-      }
-
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.detail || 'No se pudo reanudar la membresía')
       setLoading(false)
       onSuccess()
       onClose()
     } catch (error: any) {
-      alert('Error al reanudar la membresía: ' + error.message)
+      alert('No se pudo reanudar la membresía: ' + error.message)
       setLoading(false)
     }
   }
@@ -145,59 +86,70 @@ export default function ModalReanudarMembresia({ isOpen, membresia, clienteId, o
 
           {/* Form / Opción Selección */}
           <div className="p-6 space-y-4">
-            <p className="text-xs text-gray-500 font-medium">
-              Selecciona cómo deseas ajustar el vencimiento al reactivar al cliente:
-            </p>
+            {sinFecha ? (
+              <p className="text-xs text-gray-600 font-medium">
+                Esta membresía todavía no empieza su vigencia: al reanudarla vuelve a quedar en espera de su primera reserva, sin fecha de vencimiento.
+              </p>
+            ) : (
+              <>
+                <p className="text-xs text-gray-500 font-medium">
+                  Selecciona cómo deseas ajustar el vencimiento al reactivar al cliente:
+                </p>
 
-            <div className="space-y-3">
-              {/* OPCIÓN 1: Restaurar vigencia original */}
-              <label
-                onClick={() => setTipo('original')}
-                className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition ${
-                  tipo === 'original'
-                    ? 'border-gray-900 bg-gray-50/80 shadow-sm'
-                    : 'border-gray-200 hover:border-gray-300 bg-white'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="tipo_reanudacion"
-                  checked={tipo === 'original'}
-                  onChange={() => setTipo('original')}
-                  className="mt-1 text-gray-900 focus:ring-gray-900 cursor-pointer"
-                />
-                <div>
-                  <p className="text-xs font-bold text-gray-900">Restaurar vigencia original</p>
-                  <p className="text-[11px] text-gray-500 mt-0.5">
-                    Establece el vencimiento exacto del paquete (<span className="font-semibold text-gray-700">{fechaOriginalCalculadaStr}</span>).
-                  </p>
-                </div>
-              </label>
+                <div className="space-y-3">
+                  {/* OPCIÓN 1: Restaurar vigencia original */}
+                  <label
+                    onClick={() => setTipo('original')}
+                    className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition ${
+                      tipo === 'original'
+                        ? 'border-gray-900 bg-gray-50/80 shadow-sm'
+                        : 'border-gray-200 hover:border-gray-300 bg-white'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="tipo_reanudacion"
+                      checked={tipo === 'original'}
+                      onChange={() => setTipo('original')}
+                      className="mt-1 text-gray-900 focus:ring-gray-900 cursor-pointer"
+                    />
+                    <div>
+                      <p className="text-xs font-bold text-gray-900">Restaurar vigencia original</p>
+                      <p className="text-[11px] text-gray-500 mt-0.5">
+                        Deshace la pausa (útil si fue por error): vuelve al vencimiento que tenía antes (<span className="font-semibold text-gray-700">{fechaOriginalCalculadaStr}</span>).
+                      </p>
+                    </div>
+                  </label>
 
-              {/* OPCIÓN 2: Ajuste proporcional por pausa */}
-              <label
-                onClick={() => setTipo('proporcional')}
-                className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition ${
-                  tipo === 'proporcional'
-                    ? 'border-gray-900 bg-gray-50/80 shadow-sm'
-                    : 'border-gray-200 hover:border-gray-300 bg-white'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="tipo_reanudacion"
-                  checked={tipo === 'proporcional'}
-                  onChange={() => setTipo('proporcional')}
-                  className="mt-1 text-gray-900 focus:ring-gray-900 cursor-pointer"
-                />
-                <div>
-                  <p className="text-xs font-bold text-gray-900">Ajuste proporcional por pausa</p>
-                  <p className="text-[11px] text-gray-500 mt-0.5">
-                    Suma únicamente los <span className="font-bold text-indigo-600">{diasTranscurridosPausa} días</span> transcurridos en pausa. Nueva fecha: <span className="font-bold text-indigo-600">{fechaProporcionalCalculadaStr}</span>.
-                  </p>
+                  {/* OPCIÓN 2: Ajuste proporcional por pausa */}
+                  <label
+                    onClick={() => setTipo('proporcional')}
+                    className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition ${
+                      tipo === 'proporcional'
+                        ? 'border-gray-900 bg-gray-50/80 shadow-sm'
+                        : 'border-gray-200 hover:border-gray-300 bg-white'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="tipo_reanudacion"
+                      checked={tipo === 'proporcional'}
+                      onChange={() => setTipo('proporcional')}
+                      className="mt-1 text-gray-900 focus:ring-gray-900 cursor-pointer"
+                    />
+                    <div>
+                      <p className="text-xs font-bold text-gray-900">Ajuste proporcional por pausa</p>
+                      <p className="text-[11px] text-gray-500 mt-0.5">
+                        Suma únicamente los <span className="font-bold text-indigo-600">{diasTranscurridosPausa} días</span> que estuvo pausada. Nueva fecha: <span className="font-bold text-indigo-600">{fechaProporcionalCalculadaStr}</span>.
+                      </p>
+                    </div>
+                  </label>
                 </div>
-              </label>
-            </div>
+                {membresia.stripe_subscription_id && (
+                  <p className="text-[11px] text-gray-500">El siguiente cobro de Stripe se recorre a la nueva fecha (se aplica en unos minutos).</p>
+                )}
+              </>
+            )}
           </div>
 
           {/* Footer */}

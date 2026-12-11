@@ -112,18 +112,75 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
   const [noShows,       setNoShows]       = useState(0)
   const [cambiandoRenov, setCambiandoRenov] = useState(false)
   const [seccion, setSeccion] = useState<'plan' | 'reglas' | 'historial'>('plan')
+  const [pausas,        setPausas]        = useState<any[]>([])
+  const [quienPauso,    setQuienPauso]    = useState<Record<string, string>>({})
 
   useEffect(() => { cargar() }, [cliente.id])
 
   const cargar = async () => {
     setLoading(true)
-    const [{ data }, { count }] = await Promise.all([
+    const [{ data }, { count }, { data: ps }] = await Promise.all([
       supabase.from('membresias').select(SEL).eq('cliente_id', cliente.id).order('fecha_inicio', { ascending: false }),
       supabase.from('penalizaciones_noshow').select('id', { count: 'exact', head: true }).eq('cliente_id', cliente.id).eq('estatus', 'Pendiente'),
+      supabase.from('membresia_pausas')
+        .select('id, membresia_id, evento, dias_pausados, fecha_fin_original, nueva_fecha_fin, motivo, creado_por, created_at')
+        .eq('cliente_id', cliente.id).order('created_at', { ascending: false }).limit(50),
     ])
     setMembresias(data || [])
     setNoShows(count || 0)
+    setPausas(ps || [])
+    // Nombre de quien pausó o reanudó (si fue el sistema, no trae persona)
+    const ids = [...new Set((ps || []).map((p: any) => p.creado_por).filter(Boolean))] as string[]
+    if (ids.length) {
+      const { data: st } = await supabase.from('staff').select('id, nombre, primer_apellido').in('id', ids)
+      setQuienPauso(Object.fromEntries((st || []).map((s: any) => [s.id, `${s.nombre || ''} ${s.primer_apellido || ''}`.trim()])))
+    } else setQuienPauso({})
     setLoading(false)
+  }
+
+  // Quién, cuándo y por qué se pausó o reanudó. En "Plan" solo las de la membresía actual si está pausada;
+  // en "Historial", todas.
+  const tarjetaPausas = (soloDe?: string) => {
+    const lista = soloDe ? pausas.filter(p => p.membresia_id === soloDe) : pausas
+    if (lista.length === 0) return null
+    const nombrePlan = (id: string) => membresias.find(m => m.id === id)?.paquetes?.nombre || 'Plan'
+    const cuando = (iso: string) => new Date(iso).toLocaleString('es-MX', {
+      timeZone: 'America/Mexico_City', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    return (
+      <Tarjeta icon={<Snowflake size={15} />} titulo="Pausas de la membresía"
+        ayuda="Quién pausó o reanudó el plan, cuándo y por qué.">
+        <div className="space-y-3">
+          {lista.map(p => {
+            const pauso = p.evento === 'PAUSA'
+            const quien = p.creado_por ? (quienPauso[p.creado_por] || 'Alguien del equipo') : 'Automático (terminó la pausa)'
+            return (
+              <div key={p.id} className="flex gap-3">
+                <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${pauso ? 'bg-blue-50 text-blue-600' : 'bg-emerald-50 text-emerald-600'}`}>
+                  {pauso ? <Snowflake size={13} /> : <Play size={13} />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-bold text-gray-900">
+                    {pauso ? `Pausó ${p.dias_pausados} días` : 'Reanudó'} · {nombrePlan(p.membresia_id)}
+                  </p>
+                  <p className="text-[11px] text-gray-500">{quien} · {cuando(p.created_at)}</p>
+                  {pauso && (
+                    <p className="text-[11px] text-gray-500">
+                      {p.nueva_fecha_fin
+                        ? <>Vencimiento: {fecha(p.fecha_fin_original, false)} → <span className="font-semibold text-gray-700">{fecha(p.nueva_fecha_fin, false)}</span></>
+                        : 'Sin fecha de vencimiento (sigue esperando su primera reserva)'}
+                    </p>
+                  )}
+                  {!pauso && p.nueva_fecha_fin && (
+                    <p className="text-[11px] text-gray-500">Vence el <span className="font-semibold text-gray-700">{fecha(p.nueva_fecha_fin, false)}</span></p>
+                  )}
+                  {p.motivo && <p className="text-[11px] text-gray-400 mt-0.5 leading-4">{p.motivo}</p>}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </Tarjeta>
+    )
   }
 
   const recargarTodo = () => { cargar(); onRefresh?.() }
@@ -545,6 +602,9 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
         </div>
       </Tarjeta>
 
+      {/* Si el plan actual está pausado: quién lo pausó, cuándo y por qué, aquí mismo */}
+      {actual?.estatus === 'Pausada' && tarjetaPausas(actual.id)}
+
       {enCola && (
         <div className="rounded-2xl border-2 border-dashed border-indigo-200 bg-indigo-50/60 p-4 flex items-center gap-4">
           <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0"><Clock size={18} /></div>
@@ -622,6 +682,12 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
           </div>
         )}
       </Tarjeta>}
+
+      {seccion === 'historial' && (tarjetaPausas() || (
+        <Tarjeta icon={<Snowflake size={15} />} titulo="Pausas de la membresía" ayuda="Quién pausó o reanudó el plan, cuándo y por qué.">
+          <p className="text-xs text-gray-400 text-center py-4 bg-gray-50 rounded-xl">Nunca se ha pausado una membresía de este cliente.</p>
+        </Tarjeta>
+      ))}
 
       {modalPaquete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
