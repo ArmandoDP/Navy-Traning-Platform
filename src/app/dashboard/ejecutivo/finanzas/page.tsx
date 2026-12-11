@@ -10,6 +10,7 @@ import { Caja, Kpi, Delta, Punto, LeyendaSemaforo, BarraFila, Mini, Tocable, NEG
 import { Pestanas, Encabezado, useTablero, AntesDeDatos, AvisoError } from '@/components/metricas/Tablero'
 import GraficaIngresosNomina from '@/components/metricas/GraficaIngresosNomina'
 import PanelDetalle from '@/components/metricas/PanelDetalle'
+import { useAuth } from '@/context/AuthContext'
 import { Finanzas, PedidoDetalle, pedirFinanzas, dinero, dineroExacto, numero, pct, fechaCorta } from '@/lib/metricas'
 
 const GRIS = '#B8BEC9'
@@ -22,6 +23,7 @@ export default function FinanzasPage() {
   const t = useTablero<Finanzas>(pedirFinanzas)
   const { datos, cargando, periodo, sucursalId, sucursales, setSucursalActiva, sucursalNombre } = t
   const [pedido, setPedido] = useState<PedidoDetalle | null>(null)
+  const { staff } = useAuth()
   const abrir = (p: PedidoDetalle) => setPedido(p)
 
   if (!datos) return <AntesDeDatos t={t} />
@@ -36,7 +38,12 @@ export default function FinanzasPage() {
     <div className={`mx-auto max-w-[1500px] px-6 py-7 transition-opacity ${cargando ? 'opacity-60' : ''}`}>
       <Pestanas />
       <Encabezado titulo="Finanzas" fechas={P} generado={datos.generado} cargando={cargando} periodo={periodo}
-        elegirPeriodo={t.elegirPeriodo} sucursalNombre={sucursalNombre} onRefrescar={() => t.cargar(true)} />
+        elegirPeriodo={t.elegirPeriodo} sucursalNombre={sucursalNombre} onRefrescar={() => t.cargar(true)}
+        onDescargar={async () => {
+          const { descargarTablero } = await import('@/lib/excelTableros')
+          await descargarTablero('finanzas', datos, { sucursal: sucursalNombre, sucursalId, periodo,
+            generadoPor: staff ? `${staff.nombre} ${staff.primer_apellido || ''}`.trim() : undefined })
+        }} />
       <AvisoError error={t.error} />
 
       {/* ── Los 5 números ── */}

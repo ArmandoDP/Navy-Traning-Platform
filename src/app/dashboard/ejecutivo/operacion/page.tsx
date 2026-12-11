@@ -7,6 +7,7 @@ import { Star } from 'lucide-react'
 import { Caja, Kpi, Delta, Punto, LeyendaSemaforo, NEGRO } from '@/components/metricas/ui'
 import { Pestanas, Encabezado, useTablero, AntesDeDatos, AvisoError } from '@/components/metricas/Tablero'
 import PanelDetalle from '@/components/metricas/PanelDetalle'
+import { useAuth } from '@/context/AuthContext'
 import {
   Operacion, PedidoDetalle, pedirOperacion, dinero, numero, pct, COLOR_CANAL, NOMBRE_CANAL, DIAS_SEMANA,
 } from '@/lib/metricas'
@@ -19,6 +20,7 @@ export default function OperacionPage() {
   const t = useTablero<Operacion>(pedirOperacion)
   const { datos, cargando, periodo, sucursalId, sucursalNombre } = t
   const [pedido, setPedido] = useState<PedidoDetalle | null>(null)
+  const { staff } = useAuth()
   const [todosCoaches, setTodosCoaches] = useState(false)
   const abrir = (p: PedidoDetalle) => setPedido(p)
 
@@ -35,7 +37,12 @@ export default function OperacionPage() {
     <div className={`mx-auto max-w-[1500px] px-6 py-7 transition-opacity ${cargando ? 'opacity-60' : ''}`}>
       <Pestanas />
       <Encabezado titulo="Operación" fechas={P} generado={datos.generado} cargando={cargando} periodo={periodo}
-        elegirPeriodo={t.elegirPeriodo} sucursalNombre={sucursalNombre} onRefrescar={() => t.cargar(true)} />
+        elegirPeriodo={t.elegirPeriodo} sucursalNombre={sucursalNombre} onRefrescar={() => t.cargar(true)}
+        onDescargar={async () => {
+          const { descargarTablero } = await import('@/lib/excelTableros')
+          await descargarTablero('operacion', datos, { sucursal: sucursalNombre, sucursalId, periodo,
+            generadoPor: staff ? `${staff.nombre} ${staff.primer_apellido || ''}`.trim() : undefined })
+        }} />
       <AvisoError error={t.error} />
 
       {/* ── Los 5 números ── */}

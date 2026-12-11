@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X, Search, Download, ChevronRight, AlertCircle } from 'lucide-react'
 import * as XLSX from 'xlsx'
-import { ColumnaExcel, descargarExcelNavy, TipoDato } from '@/lib/excelNavy'
+import { ColumnaExcel, descargarExcelNavy, TipoDato, HojaExcel } from '@/lib/excelNavy'
 import DrawerCliente from '@/components/clientes/drawer/DrawerCliente'
 import DrawerDetalleClase from '@/components/clases/DrawerDetalleClase'
 import {
@@ -268,6 +268,38 @@ interface Props {
   onClose: () => void
 }
 
+/** Columnas del Excel a partir de los renglones ya traducidos (cfg.excel): adivina pesos, %, fechas y estatus. */
+function columnasDeFilas(datos: Record<string, any>[]): ColumnaExcel[] {
+  const claves = Object.keys(datos[0] || {})
+  const muestra = (k: string) => datos.find(d => d[k] != null && d[k] !== '')?.[k]
+  const tipoDe = (k: string): TipoDato => {
+    const v = muestra(k)
+    if (typeof v === 'number') return /monto|precio|total|pago|venta|costo|margen|ingres|cobr|valor|neto|comisi|tarifa|bono/i.test(k) ? 'pesos' : /%/.test(k) ? 'pct' : 'num'
+    if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}(T|$)/.test(v)) return v.length > 10 ? 'fechahora' : 'fecha'
+    if (/estatus|estado|canal|plataforma|resultado/i.test(k)) return 'estatus'
+    return 'texto'
+  }
+  return claves.map((k, i) => {
+    const tipo = tipoDe(k)
+    return { titulo: k, valor: (d: any) => d[k], tipo, ancho: /nombre|cliente|correo|email|clase|concepto|paquete|plan/i.test(k) ? 26 : undefined,
+             total: tipo === 'pesos' ? 'suma' as const : i === 0 ? 'conteo' as const : undefined }
+  })
+}
+
+/** Una lista de los tableros (en riesgo, vencen, pagos fallidos…) como hoja de Excel, con las mismas columnas que su
+ *  descarga individual. Para el "Descargar Excel" de cada tablero. Si la lista viene vacía o falla, regresa null. */
+export async function hojaDeLista(pedido: PedidoDetalle, periodo: Periodo, sucursalId: string | null, titulo?: string): Promise<HojaExcel | null> {
+  const cfg = CONFIG[pedido.lista]
+  try {
+    const r = await pedirDetalle(pedido, periodo, sucursalId)
+    const datos = (r.filas || []).map(cfg.excel)
+    if (!datos.length) return null
+    return { titulo: titulo || cfg.titulo, nota: cfg.descripcion, columnas: columnasDeFilas(datos), filas: datos }
+  } catch {
+    return null
+  }
+}
+
 export default function PanelDetalle({ pedido, periodo, sucursalId, sucursalNombre, onClose }: Props) {
   const router = useRouter()
   const [filas, setFilas] = useState<F[] | null>(null)
@@ -323,19 +355,7 @@ export default function PanelDetalle({ pedido, periodo, sucursalId, sucursalNomb
     setDescargando(true)
     try {
       const claves = Object.keys(datos[0] || {})
-      const muestra = (k: string) => datos.find(d => d[k] != null && d[k] !== '')?.[k]
-      const tipoDe = (k: string): TipoDato => {
-        const v = muestra(k)
-        if (typeof v === 'number') return /monto|precio|total|pago|venta|costo|margen|ingres|cobr|valor|neto|comisi|tarifa|bono/i.test(k) ? 'pesos' : /%/.test(k) ? 'pct' : 'num'
-        if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}(T|$)/.test(v)) return v.length > 10 ? 'fechahora' : 'fecha'
-        if (/estatus|estado|canal|plataforma|resultado/i.test(k)) return 'estatus'
-        return 'texto'
-      }
-      const columnas: ColumnaExcel[] = claves.map((k, i) => {
-        const tipo = tipoDe(k)
-        return { titulo: k, valor: (d: any) => d[k], tipo, ancho: /nombre|cliente|correo|email|clase|concepto|paquete|plan/i.test(k) ? 26 : undefined,
-                 total: tipo === 'pesos' ? 'suma' as const : i === 0 ? 'conteo' as const : undefined }
-      })
+      const columnas = columnasDeFilas(datos)
       const total = columnas.find(c => c.tipo === 'pesos')
       await descargarExcelNavy({
         titulo: cfg.titulo, descripcion: cfg.descripcion,

@@ -8,6 +8,7 @@ import { ChevronRight } from 'lucide-react'
 import { Caja, Kpi, Delta, Punto, LeyendaSemaforo, BarraFila, Tocable, NEGRO } from '@/components/metricas/ui'
 import { Pestanas, Encabezado, useTablero, AntesDeDatos, AvisoError } from '@/components/metricas/Tablero'
 import PanelDetalle from '@/components/metricas/PanelDetalle'
+import { useAuth } from '@/context/AuthContext'
 import DrawerCliente from '@/components/clientes/drawer/DrawerCliente'
 import {
   Crecimiento, PedidoDetalle, pedirCrecimiento, pedirDetalle, dinero, numero, pct, mesCorto, mesLargo,
@@ -20,6 +21,7 @@ export default function CrecimientoPage() {
   const t = useTablero<Crecimiento>(pedirCrecimiento)
   const { datos, cargando, periodo, sucursalId, sucursales, setSucursalActiva, sucursalNombre } = t
   const [pedido, setPedido] = useState<PedidoDetalle | null>(null)
+  const { staff } = useAuth()
   const [riesgo, setRiesgo] = useState<{ total: number; filas: any[] } | null>(null)
   const [cliente, setCliente] = useState<string | null>(null)
   const [todosPaquetes, setTodosPaquetes] = useState(false)
@@ -48,7 +50,12 @@ export default function CrecimientoPage() {
     <div className={`mx-auto max-w-[1500px] px-6 py-7 transition-opacity ${cargando ? 'opacity-60' : ''}`}>
       <Pestanas />
       <Encabezado titulo="Crecimiento" fechas={P} generado={datos.generado} cargando={cargando} periodo={periodo}
-        elegirPeriodo={t.elegirPeriodo} sucursalNombre={sucursalNombre} onRefrescar={() => t.cargar(true)} />
+        elegirPeriodo={t.elegirPeriodo} sucursalNombre={sucursalNombre} onRefrescar={() => t.cargar(true)}
+        onDescargar={async () => {
+          const { descargarTablero } = await import('@/lib/excelTableros')
+          await descargarTablero('crecimiento', datos, { sucursal: sucursalNombre, sucursalId, periodo,
+            generadoPor: staff ? `${staff.nombre} ${staff.primer_apellido || ''}`.trim() : undefined })
+        }} />
       <AvisoError error={t.error} />
 
       {/* ── Los 5 números ── */}

@@ -4,7 +4,7 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { RefreshCw, MapPin, AlertTriangle, CalendarDays } from 'lucide-react'
+import { RefreshCw, MapPin, AlertTriangle, CalendarDays, Download, Loader2 } from 'lucide-react'
 import { useSucursal } from '@/context/SucursalContext'
 import { NEGRO } from '@/components/metricas/ui'
 import { Periodo, PERIODOS, NINGUNA, rango, hace, esRango, aRango, deRango } from '@/lib/metricas'
@@ -85,11 +85,12 @@ export function useTablero<T extends { generado: string }>(pedir: (p: Periodo, s
   }
 }
 
-export function Encabezado({ titulo, fechas, generado, cargando, periodo, elegirPeriodo, sucursalNombre, onRefrescar }: {
+export function Encabezado({ titulo, fechas, generado, cargando, periodo, elegirPeriodo, sucursalNombre, onRefrescar, onDescargar }: {
   titulo: string
   fechas: { desde: string; hasta: string; ant_desde: string; ant_hasta: string }
   generado: string; cargando: boolean; periodo: Periodo; elegirPeriodo: (p: Periodo) => void
   sucursalNombre: string; onRefrescar: () => void
+  onDescargar?: () => Promise<void> | void      // "Descargar Excel": todo el tablero, una hoja por tarjeta
 }) {
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
@@ -105,6 +106,8 @@ export function Encabezado({ titulo, fechas, generado, cargando, periodo, elegir
           </button>
         </div>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+      {onDescargar && <BotonDescargar onDescargar={onDescargar} deshabilitado={cargando} />}
       <div className="flex flex-wrap gap-0.5 rounded-2xl border border-gray-200 bg-white p-1">
         {PERIODOS.map(p => (
           <button key={p.v} onClick={() => elegirPeriodo(p.v)}
@@ -114,7 +117,25 @@ export function Encabezado({ titulo, fechas, generado, cargando, periodo, elegir
         ))}
         <SelectorFechas periodo={periodo} elegirPeriodo={elegirPeriodo} />
       </div>
+      </div>
     </div>
+  )
+}
+
+function BotonDescargar({ onDescargar, deshabilitado }: { onDescargar: () => Promise<void> | void; deshabilitado: boolean }) {
+  const [bajando, setBajando] = useState(false)
+  const [error, setError] = useState(false)
+  const clic = async () => {
+    if (bajando) return
+    setBajando(true); setError(false)
+    try { await onDescargar() } catch (e) { console.error('Descargar Excel:', e); setError(true) } finally { setBajando(false) }
+  }
+  return (
+    <button onClick={clic} disabled={bajando || deshabilitado} title="Todo este tablero en Excel: una hoja por tarjeta, con el periodo y la sucursal elegidos"
+      className={`flex items-center gap-1.5 rounded-2xl border px-3.5 py-2 text-xs font-bold transition disabled:opacity-50 ${error ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-gray-200 bg-white text-gray-700 hover:border-gray-900 hover:text-gray-900'}`}>
+      {bajando ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+      {bajando ? 'Armando Excel…' : error ? 'No se pudo, reintentar' : 'Descargar Excel'}
+    </button>
   )
 }
 
