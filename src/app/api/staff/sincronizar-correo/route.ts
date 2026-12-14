@@ -28,5 +28,8 @@ export async function POST(req: NextRequest) {
       { status: enUso ? 409 : 400 }
     )
   }
+  // La app revisa la ficha de cliente (origen Staff) con ese correo: también se actualiza
+  const anterior = (actual.user.email || '').toLowerCase()
+  if (anterior) await supabaseAdmin.from('clientes').update({ email }).ilike('email', anterior).eq('origen', 'Staff')
   return NextResponse.json({ ok: true })
 }
