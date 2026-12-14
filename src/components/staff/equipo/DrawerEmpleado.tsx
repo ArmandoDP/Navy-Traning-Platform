@@ -176,6 +176,20 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
         } catch { aviso = 'Se guardó, pero no se pudo crear su acceso.' }
       }
 
+      // Si cambió el correo de alguien que ya tiene acceso, el acceso se actualiza igual (si no, la app no lo reconoce)
+      if (editando && datos.email && datos.email !== String(empleado?.email || '').trim().toLowerCase()) {
+        try {
+          const r = await fetch('/api/staff/sincronizar-correo', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ staff_id: id }),
+          })
+          if (!r.ok) {
+            const j = await r.json().catch(() => ({}))
+            aviso = `Se guardó, pero no se pudo actualizar su acceso: ${j.error || 'error desconocido'}. Con el correo anterior todavía entra.`
+          }
+        } catch { aviso = 'Se guardó, pero no se pudo actualizar su acceso.' }
+      }
+
       const quien = `${yo?.nombre || ''} ${yo?.primer_apellido || ''}`.trim()
       await logActividad({
         tipo: editando ? 'staff_editado' : 'staff_creado',
