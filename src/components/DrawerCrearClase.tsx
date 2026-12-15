@@ -12,7 +12,7 @@ import ModalGestionNombresClase from '@/components/clases/ModalGestionNombresCla
 import { NEGRO, CANALES } from '@/components/clases/marca'
 import MapaLugares from '@/components/clases/MapaLugares'
 
-interface Coach   { id: string; nombre: string; primer_apellido: string; nivel?: string | null }
+interface Coach   { id: string; nombre: string; primer_apellido: string; nivel?: string | null; sucursales: string[] }
 interface Sucursal { id: string; nombre: string }
 interface Room     { id: string; nombre: string; capacidad: number }
 
@@ -55,6 +55,7 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
   const [repetida,        setRepetida]        = useState<any>(null)
   const [pubWellhub,      setPubWellhub]      = useState(true)              // publicar en Wellhub al crear (se puede dejar para después)
   const [pubTotalpass,    setPubTotalpass]    = useState(true)              // publicar en TotalPass al crear (se puede dejar para después)
+  const [todosCoaches,    setTodosCoaches]    = useState(false)             // ver también coaches de otras sucursales (suplencias)
   const [creando,         setCreando]         = useState(false)
   const [error,           setError]           = useState('')
   const [resultado,       setResultado]       = useState<{ wellhub: Resultado; totalpass: Resultado; fitpass: Resultado | null } | null>(null)
@@ -72,12 +73,20 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
   useEffect(() => {
     if (!isOpen) return
     setSucursal(sucursalId || ''); setForm({ ...VACIO }); setResultado(null); setError(''); setChoque(null)
-    setConFitpass(false); setLugaresFitpass(1); setFitpassSel([]); setPubWellhub(true); setPubTotalpass(true)
+    setConFitpass(false); setLugaresFitpass(1); setFitpassSel([]); setPubWellhub(true); setPubTotalpass(true); setTodosCoaches(false)
     cargarCatalogos()
     Promise.all([
-      supabase.from('staff').select('id, nombre, primer_apellido, nivel').eq('tipo', 'Coach').eq('estatus', 'Activo').order('nombre'),
+      // Con sus sucursales, para mostrar solo los coaches de la sucursal de la clase
+      supabase.from('staff').select('id, nombre, primer_apellido, nivel, sucursal_asignada_id, staff_sucursales(sucursal_id)')
+        .eq('tipo', 'Coach').eq('estatus', 'Activo').order('nombre'),
       supabase.from('sucursales').select('id, nombre').eq('estatus', 'Activa').order('nombre'),
-    ]).then(([{ data: c }, { data: s }]: any[]) => { setCoaches(c || []); setSucursales(s || []) })
+    ]).then(([{ data: c }, { data: s }]: any[]) => {
+      setCoaches((c || []).map((x: any) => ({
+        id: x.id, nombre: x.nombre, primer_apellido: x.primer_apellido, nivel: x.nivel,
+        sucursales: [...new Set([...(x.staff_sucursales || []).map((y: any) => y.sucursal_id), x.sucursal_asignada_id].filter(Boolean))] as string[],
+      })))
+      setSucursales(s || [])
+    })
   }, [isOpen, sucursalId])
 
   useEffect(() => {
@@ -94,6 +103,15 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
     supabase.from('room_spots').select('id, numero, bloqueado, tipo').eq('room_id', form.room_id).order('numero')
       .then(({ data }: any) => { setSpots((data || []).filter((s: any) => !['Coach', 'Entrada'].includes(s.tipo))); setSpotsListos(true) })
   }, [form.room_id])
+
+  // Coaches de la sucursal de la clase (o todos, si se prende "otras sucursales" para una suplencia)
+  const deLaSucursal  = coaches.filter(c => sucursal && c.sucursales.includes(sucursal))
+  const coachesVisibles = todosCoaches || !sucursal ? coaches : deLaSucursal
+
+  // Si cambia la sucursal y el coach elegido no es de ahí, se quita
+  useEffect(() => {
+    if (form.coach_id && !todosCoaches && sucursal && !deLaSucursal.some(c => c.id === form.coach_id)) set('coach_id', '')
+  }, [sucursal, todosCoaches]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const room   = rooms.find(r => r.id === form.room_id)
   const coach  = coaches.find(c => c.id === form.coach_id)
@@ -288,10 +306,23 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
                             </select>}
                       </Campo>
                       <Campo label="Coach">
-                        <select className={inputCls} value={form.coach_id} onChange={e => set('coach_id', e.target.value)}>
-                          <option value="">Sin asignar</option>
-                          {coaches.map(c => <option key={c.id} value={c.id}>{c.nombre} {c.primer_apellido}{c.nivel ? ` · ${c.nivel}` : ''}</option>)}
+                        <select className={inputCls} value={form.coach_id} onChange={e => set('coach_id', e.target.value)} disabled={!sucursal}>
+                          <option value="">{!sucursal ? 'Primero elige la sucursal' : 'Sin asignar'}</option>
+                          {coachesVisibles.map(c => (
+                            <option key={c.id} value={c.id}>
+                              {c.nombre} {c.primer_apellido}{c.nivel ? ` · ${c.nivel}` : ''}{todosCoaches && sucursal && !c.sucursales.includes(sucursal) ? ' · otra sucursal' : ''}
+                            </option>
+                          ))}
                         </select>
+                        {sucursal && (
+                          <label className="mt-1.5 flex cursor-pointer items-center gap-1.5 text-[11px] text-gray-500">
+                            <input type="checkbox" checked={todosCoaches} onChange={e => setTodosCoaches(e.target.checked)} className="h-3.5 w-3.5 accent-[#171B24]" />
+                            Ver coaches de otras sucursales (suplencia)
+                          </label>
+                        )}
+                        {sucursal && !todosCoaches && deLaSucursal.length === 0 && (
+                          <p className="mt-1 text-[11px] text-amber-700">Ningún coach tiene esta sucursal asignada. Asígnala en Staff → su perfil → Editar.</p>
+                        )}
                       </Campo>
                     </div>
                   </Seccion>

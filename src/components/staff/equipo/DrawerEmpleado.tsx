@@ -44,6 +44,7 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [bancoOriginal, setBancoOriginal] = useState('')
+  const [telOriginal, setTelOriginal] = useState('')
 
   const set = (k: keyof typeof VACIO, v: any) => setF(p => {
     const n = { ...p, [k]: v }
@@ -68,6 +69,11 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
       supabase.from('staff_sucursales').select('sucursal_id').eq('staff_id', empleado.id),
       supabase.from('staff_categorias').select('categoria').eq('staff_id', empleado.id),
     ]).then(([sucs, cats]: any[]) => {
+      // Si no tiene sucursales en staff_sucursales (gente dada de alta antes), se toma su sucursal asignada;
+      // si no, el botón de guardar se quedaba apagado por "al menos una sucursal".
+      const ids = (sucs.data || []).map((s: any) => s.sucursal_id)
+      if (!ids.length && empleado.sucursal_asignada_id) ids.push(empleado.sucursal_asignada_id)
+      setTelOriginal(empleado.telefono || '')
       setF({
         ...VACIO,
         nombre: empleado.nombre || '', primer_apellido: empleado.primer_apellido || '',
@@ -76,7 +82,7 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
         fecha_ingreso: empleado.fecha_ingreso || '', estatus: empleado.estatus || 'Activo',
         tipo: empleado.tipo || '', rol: empleado.rol || 'staff_navy', nivel: empleado.nivel || '',
         categorias: (cats.data || []).map((c: any) => c.categoria),
-        sucursales_ids: (sucs.data || []).map((s: any) => s.sucursal_id),
+        sucursales_ids: ids,
         sucursal_asignada_id: empleado.sucursal_asignada_id || '',
         tipo_pago: empleado.tipo_pago || '', sueldo_fijo: empleado.sueldo_fijo != null ? String(empleado.sueldo_fijo) : '',
         tarifa_hora: empleado.tarifa_hora ? String(empleado.tarifa_hora) : '',
@@ -105,7 +111,8 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
     esCoach && !f.nivel && 'nivel',
     f.sucursales_ids.length === 0 && 'al menos una sucursal',
     !emailOk(f.email) && 'un correo válido',
-    !telOk(f.telefono) && 'un teléfono de 10 dígitos',
+    // El teléfono solo se revisa si lo cambiaron (hay gente con teléfonos viejos cortos o con lada que bloqueaban el botón)
+    f.telefono !== telOriginal && !telOk(f.telefono) && 'un teléfono de 10 dígitos',
     pago === 'Por hora' && !(Number(f.tarifa_hora) > 0) && 'el pago por hora',
   ].filter(Boolean) as string[]
 
@@ -240,7 +247,7 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
                   <Campo label="Correo" ayuda={!editando ? 'Con él se le crea su acceso al CRM y a la app.' : undefined} error={!emailOk(f.email)}>
                     <input className={input} value={f.email} onChange={e => set('email', e.target.value)} placeholder="nombre@correo.com" />
                   </Campo>
-                  <Campo label="Teléfono" error={!telOk(f.telefono)}><input className={input} value={f.telefono} onChange={e => set('telefono', e.target.value)} placeholder="10 dígitos" /></Campo>
+                  <Campo label="Teléfono" error={f.telefono !== telOriginal && !telOk(f.telefono)}><input className={input} value={f.telefono} onChange={e => set('telefono', e.target.value)} placeholder="10 dígitos" /></Campo>
                   <Campo label="RFC / identificación"><input className={input} value={f.rfc} onChange={e => set('rfc', e.target.value.toUpperCase())} /></Campo>
                   <Campo label="Estatus">
                     <div className="flex gap-1.5">
@@ -253,14 +260,14 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
               </Seccion>
 
               <Seccion titulo="Puesto">
-                <Campo label="Puesto *">
+                <Campo label="Puesto *" error={!f.tipo}>
                   <div className="flex flex-wrap gap-1.5">
                     {TIPOS.map(t => <Opcion key={t} on={f.tipo === t} onClick={() => set('tipo', t)}>{t === 'Front' ? 'Front Desk' : t}</Opcion>)}
                   </div>
                 </Campo>
                 {esCoach && (
                   <>
-                    <Campo label="Nivel *" ayuda="Define cuánto se le paga por clase y qué bonos le tocan.">
+                    <Campo label="Nivel *" ayuda="Define cuánto se le paga por clase y qué bonos le tocan." error={!f.nivel}>
                       <div className="flex flex-wrap gap-1.5">
                         {NIVELES.map(n => <Opcion key={n} on={f.nivel === n} onClick={() => set('nivel', n)}>{n}</Opcion>)}
                       </div>
@@ -272,7 +279,7 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
                     </Campo>
                   </>
                 )}
-                <Campo label="Sucursales *">
+                <Campo label="Sucursales *" error={f.sucursales_ids.length === 0}>
                   <div className="flex flex-wrap gap-1.5">
                     {sucursales.map(s => (
                       <Opcion key={s.id} on={f.sucursales_ids.includes(s.id)} onClick={() => toggle('sucursales_ids', s.id)}>
@@ -371,9 +378,8 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
             </div>
 
             <footer className="flex items-center justify-between gap-3 border-t border-gray-100 bg-white px-6 py-4">
-              <p className="min-w-0 truncate text-xs text-gray-400">
-                {error ? <span className="font-semibold text-rose-600">{error}</span>
-                  : faltantes.length ? `Falta: ${faltantes.join(', ')}` : 'Todo listo'}
+              <p className={`min-w-0 text-xs ${error || faltantes.length ? 'font-semibold text-rose-600' : 'text-gray-400'}`}>
+                {error ? error : faltantes.length ? `Para guardar falta: ${faltantes.join(', ')}` : 'Todo listo'}
               </p>
               <div className="flex shrink-0 gap-2">
                 <button onClick={cerrar} className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-bold text-gray-700 hover:bg-gray-50">Cancelar</button>
