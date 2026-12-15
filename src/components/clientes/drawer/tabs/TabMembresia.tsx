@@ -197,7 +197,8 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
   const enCola  = vigentes.filter(m => m.id !== actual?.id && !m.activacion_pendiente && (m.fecha_inicio || '') > hoy)
                           .sort((a, b) => a.fecha_inicio.localeCompare(b.fecha_inicio))[0] || null
   const historial = membresias.filter(m => m.id !== actual?.id && m.id !== enCola?.id)
-  const ultimaVencida = !actual ? historial.find(m => m.estatus !== 'Cancelada') : null
+  const enFila = !actual ? membresias.find(m => m.estatus === 'En fila') || null : null   // ya pagó: solo espera a que termine el anterior
+  const ultimaVencida = !actual && !enFila ? historial.find(m => m.estatus !== 'Cancelada') : null
 
   const paq      = actual?.paquetes || {}
 
@@ -222,7 +223,7 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
                           && r.clases?.horario && new Date(r.clases.horario).getTime() > Date.now())
 
   const estado = !actual
-    ? (ultimaVencida ? { t: 'Vencido', c: 'bg-red-500/15 text-red-300', i: XCircle } : { t: 'Sin plan', c: 'bg-white/10 text-gray-300', i: XCircle })
+    ? (enFila ? { t: 'Pagado · en fila', c: 'bg-amber-400/15 text-amber-300', i: Hourglass } : ultimaVencida ? { t: 'Vencido', c: 'bg-red-500/15 text-red-300', i: XCircle } : { t: 'Sin plan', c: 'bg-white/10 text-gray-300', i: XCircle })
     : actual.estatus === 'Pausada' ? { t: 'Pausada', c: 'bg-amber-400/15 text-amber-300', i: Hourglass }
     : actual.activacion_pendiente ? { t: 'En espera de su primera reserva', c: 'bg-amber-400/15 text-amber-300', i: Hourglass }
     : ultimaReservada ? { t: 'Última clase reservada', c: 'bg-amber-400/15 text-amber-300', i: Hourglass }
@@ -452,10 +453,11 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[10px] font-black tracking-[0.18em] text-gray-400">PLAN ACTUAL</p>
-            <p className="text-2xl font-black mt-1 truncate">{actual?.paquetes?.nombre || (ultimaVencida ? ultimaVencida.paquetes?.nombre : 'Sin plan')}</p>
+            <p className="text-2xl font-black mt-1 truncate">{actual?.paquetes?.nombre || enFila?.paquetes?.nombre || (ultimaVencida ? ultimaVencida.paquetes?.nombre : 'Sin plan')}</p>
             <p className="text-xs text-gray-400 mt-1">
               {actual
                 ? [actual.precio_pagado ? dinero(actual.precio_pagado) : 'Sin costo', actual.origen && `vía ${actual.origen}`, paq.vigencia_dias && `${paq.vigencia_dias} días`].filter(Boolean).join(' · ')
+                : enFila ? 'Ya está pagado: empieza al terminar su plan actual, con su primera reserva'
                 : ultimaVencida ? `Terminó el ${fecha(ultimaVencida.fecha_fin)}` : 'Todavía no compra un plan'}
             </p>
           </div>
@@ -531,7 +533,7 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
           </div>
         )}
 
-        {!actual && (
+        {!actual && !enFila && (
           <button onClick={() => setModalPago(true)} className="mt-5 w-full py-3 rounded-2xl bg-white text-gray-900 text-sm font-black hover:bg-gray-100 transition">
             Cobrarle un plan →
           </button>
