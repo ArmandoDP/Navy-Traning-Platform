@@ -4,7 +4,7 @@
 export const NEGRO = '#171B24'
 export const TZ = 'America/Mexico_City'
 
-export const TIPOS = ['Coach', 'Front', 'The Galley', 'Manager', 'Submanager', 'Regional', 'Staff general']
+export const TIPOS = ['Coach', 'Front', 'The Galley', 'Limpieza', 'Manager', 'Submanager', 'Regional', 'Staff general']
 export const NIVELES = ['Seal', 'Marine', 'Elite', 'Coach de Piso']
 export const CATEGORIAS = ['HYROX', 'Hybrid', 'Calistenia', 'Force', 'Open Gym', 'Movement', 'Recovery', 'Nutrición']
 export const TIPOS_PAGO = ['Por clase', 'Fijo', 'Por hora', 'Fijo + clases']
@@ -15,7 +15,7 @@ export const ROLES = [
   { v: 'direccion',    l: 'Dirección',   d: 'Todo el CRM' },
 ]
 
-export type Grupo = 'coach' | 'front' | 'galley' | 'gerencia' | 'otro'
+export type Grupo = 'coach' | 'front' | 'galley' | 'limpieza' | 'gerencia' | 'otro'
 
 export function grupo(s: any): Grupo {
   const t = (s?.tipo || '').toLowerCase()
@@ -23,6 +23,7 @@ export function grupo(s: any): Grupo {
   if (t === 'coach') return 'coach'
   if (t === 'front') return 'front'
   if (t.includes('galley') || r === 'staff_galley') return 'galley'
+  if (t === 'limpieza') return 'limpieza'
   if (['manager', 'submanager', 'regional', 'admin'].includes(t) || r === 'gerente' || r === 'direccion') return 'gerencia'
   return 'otro'
 }

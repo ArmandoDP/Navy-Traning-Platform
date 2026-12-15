@@ -13,6 +13,7 @@ const FILTROS: { v: Filtro; l: string }[] = [
   { v: 'coach', l: 'Coaches' },
   { v: 'front', l: 'Front Desk' },
   { v: 'galley', l: 'The Galley' },
+  { v: 'limpieza', l: 'Limpieza' },
   { v: 'gerencia', l: 'Gerencia' },
   { v: 'sin_cuenta', l: 'Sin cuenta' },
   { v: 'inactivos', l: 'Inactivos' },

@@ -27,7 +27,7 @@ interface Cliente {
   tarjeta_guardada?: boolean; tarjeta_marca?: string; tarjeta_ultimos4?: string
 }
 
-export type Tab = 'todo' | 'vence7' | 'riesgo'
+export type Tab = 'todo' | 'vence7' | 'vence30' | 'riesgo'
 export const POR_PAGINA = 15
 export const FILTROS_VACIOS = { nombre: '', sucursal: '', plan: '', fechaInicio: '', fechaFin: '', estado: '', canal: '' }
 export type Filtros = typeof FILTROS_VACIOS
@@ -185,6 +185,7 @@ export default function ClientesTabla({
   const TABS = [
     { key: 'todo', label: '⊙ Todo' },
     { key: 'vence7', label: '⏰ Vence en 7 días' },
+    { key: 'vence30', label: '📅 Vence en 8 a 30 días' },
     { key: 'riesgo', label: '⚠ Riesgo de No-show' },
   ]
 
