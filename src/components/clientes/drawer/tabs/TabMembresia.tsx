@@ -1,8 +1,8 @@
 'use client'
 // src/components/clientes/drawer/tabs/TabMembresia.tsx — membresía del cliente (ficha)
 import { useState, useEffect, ReactNode } from 'react'
-import { Calendar, RefreshCw, Pause, RotateCcw, Gift, Clock, Repeat, CreditCard, Ban, Layers, History,
-         Ticket, MapPin, AlertTriangle, CheckCircle2, XCircle, Hourglass, Snowflake, Play } from 'lucide-react'
+import { Calendar, RefreshCw, Gift, Clock, Repeat, CreditCard, Ban, Layers, History,
+         Ticket, MapPin, AlertTriangle, CheckCircle2, XCircle, Hourglass, Snowflake, Play, ChevronRight } from 'lucide-react'
 import { supabase }        from '@/lib/supabase'
 import { useAuth }         from '@/context/AuthContext'
 import ToastExito          from '@/components/ToastExito'
@@ -48,12 +48,12 @@ const SEL = '*, paquetes(nombre, vigencia_dias, es_recurrente, clases_incluidas,
 
 function Tarjeta({ icon, titulo, ayuda, derecha, children }: { icon: ReactNode; titulo: string; ayuda?: string; derecha?: ReactNode; children: ReactNode }) {
   return (
-    <section className="border border-gray-100 rounded-2xl p-5 bg-white">
-      <div className="flex items-start gap-3 mb-4">
-        <div className="w-8 h-8 rounded-xl bg-gray-50 text-gray-500 flex items-center justify-center shrink-0">{icon}</div>
-        <div className="flex-1 min-w-0">
+    <section className="rounded-[18px] border border-gray-200 bg-white p-4">
+      <div className="mb-3 flex items-start gap-3">
+        <div className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gray-100 text-gray-600">{icon}</div>
+        <div className="min-w-0 flex-1">
           <p className="text-sm font-black text-gray-900">{titulo}</p>
-          {ayuda && <p className="text-[11px] text-gray-400 leading-4 mt-0.5">{ayuda}</p>}
+          {ayuda && <p className="mt-0.5 text-xs leading-4 text-gray-500">{ayuda}</p>}
         </div>
         {derecha}
       </div>
@@ -62,20 +62,19 @@ function Tarjeta({ icon, titulo, ayuda, derecha, children }: { icon: ReactNode; 
   )
 }
 
-function Accion({ icon, titulo, desc, onClick, tono = 'normal', bloqueado }:
-  { icon: ReactNode; titulo: string; desc: string; onClick?: () => void; tono?: 'oscuro' | 'normal' | 'verde' | 'indigo' | 'azul'; bloqueado?: string }) {
-  const estilos = {
-    oscuro: 'bg-gray-900 border-gray-900 text-white hover:bg-gray-800',
-    normal: 'bg-white border-gray-200 text-gray-800 hover:border-gray-300',
-    verde:  'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100',
-    indigo: 'bg-indigo-50 border-indigo-200 text-indigo-800 hover:bg-indigo-100',
-    azul:   'bg-blue-50 border-blue-200 text-blue-900 hover:bg-blue-100',
-  }[tono]
+// Acción secundaria: cuadrito con ícono + título + explicación. Si no tiene permiso se ve gris con el motivo.
+function Accion({ icon, titulo, desc, onClick, tono = 'gris', bloqueado }:
+  { icon: ReactNode; titulo: string; desc: string; onClick?: () => void; tono?: 'gris' | 'verde' | 'azul' | 'indigo'; bloqueado?: string }) {
+  const ic = { gris: 'bg-gray-100 text-gray-700', verde: 'bg-emerald-50 text-emerald-700', azul: 'bg-sky-50 text-sky-700', indigo: 'bg-indigo-50 text-indigo-700' }[tono]
   return (
     <button onClick={bloqueado ? undefined : onClick} disabled={!!bloqueado}
-      className={`text-left rounded-2xl border p-3.5 transition ${bloqueado ? 'bg-gray-50 border-gray-100 text-gray-400 cursor-not-allowed' : estilos}`}>
-      <div className="flex items-center gap-2 text-sm font-black">{icon}{titulo}</div>
-      <p className={`text-[11px] mt-1 leading-4 ${tono === 'oscuro' && !bloqueado ? 'text-gray-300' : 'opacity-70'}`}>{bloqueado || desc}</p>
+      className={`flex items-center gap-3 rounded-2xl border px-3.5 py-3 text-left transition ${
+        bloqueado ? 'cursor-not-allowed border-gray-100 bg-gray-50' : 'border-gray-200 bg-white hover:border-gray-300 hover:bg-gray-50'}`}>
+      <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${bloqueado ? 'bg-gray-100 text-gray-400' : ic}`}>{icon}</span>
+      <span className="min-w-0">
+        <b className={`block text-[13px] font-black ${bloqueado ? 'text-gray-400' : 'text-gray-900'}`}>{titulo}</b>
+        <span className="block text-xs leading-4 text-gray-500">{bloqueado || desc}</span>
+      </span>
     </button>
   )
 }
@@ -111,7 +110,6 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
   const [membFechas,    setMembFechas]    = useState<string | null>(null)
   const [noShows,       setNoShows]       = useState(0)
   const [cambiandoRenov, setCambiandoRenov] = useState(false)
-  const [seccion, setSeccion] = useState<'plan' | 'reglas' | 'historial'>('plan')
   const [pausas,        setPausas]        = useState<any[]>([])
   const [quienPauso,    setQuienPauso]    = useState<Record<string, string>>({})
 
@@ -223,12 +221,12 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
                           && r.clases?.horario && new Date(r.clases.horario).getTime() > Date.now())
 
   const estado = !actual
-    ? (enFila ? { t: 'Pagado · en fila', c: 'bg-amber-400/15 text-amber-300', i: Hourglass } : ultimaVencida ? { t: 'Vencido', c: 'bg-red-500/15 text-red-300', i: XCircle } : { t: 'Sin plan', c: 'bg-white/10 text-gray-300', i: XCircle })
-    : actual.estatus === 'Pausada' ? { t: 'Pausada', c: 'bg-amber-400/15 text-amber-300', i: Hourglass }
-    : actual.activacion_pendiente ? { t: 'En espera de su primera reserva', c: 'bg-amber-400/15 text-amber-300', i: Hourglass }
-    : ultimaReservada ? { t: 'Última clase reservada', c: 'bg-amber-400/15 text-amber-300', i: Hourglass }
-    : (restan ?? 99) <= 7 ? { t: `Vence en ${restan} ${restan === 1 ? 'día' : 'días'}`, c: 'bg-orange-400/15 text-orange-300', i: AlertTriangle }
-    : { t: 'Vigente', c: 'bg-emerald-400/15 text-emerald-300', i: CheckCircle2 }
+    ? (enFila ? { t: 'Pagado · en fila', c: 'bg-amber-50 text-amber-700', i: Hourglass } : ultimaVencida ? { t: 'Vencido', c: 'bg-rose-50 text-rose-700', i: XCircle } : { t: 'Sin plan', c: 'bg-gray-100 text-gray-500', i: XCircle })
+    : actual.estatus === 'Pausada' ? { t: 'Pausada', c: 'bg-sky-50 text-sky-700', i: Snowflake }
+    : actual.activacion_pendiente ? { t: 'Esperando su primera reserva', c: 'bg-amber-50 text-amber-700', i: Hourglass }
+    : ultimaReservada ? { t: 'Última clase reservada', c: 'bg-amber-50 text-amber-700', i: Hourglass }
+    : (restan ?? 99) <= 7 ? { t: `Vence en ${restan} ${restan === 1 ? 'día' : 'días'}`, c: 'bg-orange-50 text-orange-700', i: AlertTriangle }
+    : { t: 'Vigente', c: 'bg-emerald-50 text-emerald-700', i: CheckCircle2 }
   const EstadoIcon = estado.i
 
   const cambiarRenovacion = async (cancelar: boolean) => {
@@ -402,8 +400,12 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
     ok:      { caja: 'bg-white border-gray-100',         punto: 'bg-emerald-500', texto: 'text-gray-800',    etiqueta: 'En orden' },
   }
 
+  const renovacionActiva = !!(paq.es_recurrente && actual?.stripe_subscription_id && !actual?.renovacion_cancelada)
+  const avisoVence = actual && !actual.activacion_pendiente && actual.estatus !== 'Pausada' && restan != null && restan >= 0 && restan <= 7 && !renovacionActiva
+  const hayBloqueo = alertas.some(a => a.nivel === 'bloquea')
+
   if (loading) return (
-    <div className="space-y-4">{[200, 120, 160].map(h => <div key={h} className="rounded-2xl bg-gray-100 animate-pulse" style={{ height: h }} />)}</div>
+    <div className="space-y-4">{[200, 70, 160].map(h => <div key={h} className="animate-pulse rounded-[18px] bg-gray-100" style={{ height: h }} />)}</div>
   )
 
   return (
@@ -419,282 +421,230 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
       <ModalReanudarMembresia isOpen={reanudarOpen} membresia={actual} clienteId={cliente.id} onClose={() => setReanudarOpen(false)}
         onSuccess={recargarTodo} />
 
-      <div className="grid grid-cols-3 gap-1 p-1 bg-gray-100 rounded-2xl sticky top-0 z-10">
-        {([
-          { k: 'plan',      t: 'Plan' },
-          { k: 'reglas',    t: 'Reglas', n: alertas.length },
-          { k: 'historial', t: 'Historial', n: historial.length },
-        ] as const).map(x => (
-          <button key={x.k} onClick={() => setSeccion(x.k)}
-            className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-black transition ${
-              seccion === x.k ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'}`}>
-            {x.t}
-            {'n' in x && x.n > 0 && (
-              <span className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] flex items-center justify-center ${
-                x.k === 'reglas' ? (alertas.some(a => a.nivel === 'bloquea') ? 'bg-red-500 text-white' : 'bg-amber-400 text-white') : 'bg-gray-200 text-gray-600'}`}>{x.n}</span>
-            )}
-          </button>
-        ))}
-      </div>
-
-      {seccion === 'plan' && alertas.length > 0 && (
-        <button onClick={() => setSeccion('reglas')}
-          className={`w-full flex items-center gap-3 text-left rounded-2xl border p-3.5 ${SEMAFORO[alertas.some(a => a.nivel === 'bloquea') ? 'bloquea' : 'ojo'].caja}`}>
-          <AlertTriangle size={16} className={alertas.some(a => a.nivel === 'bloquea') ? 'text-red-500' : 'text-amber-500'} />
-          <span className="flex-1 text-xs font-bold text-gray-800">
-            {alertas.map(a => `${a.label}: ${a.val}`).join(' · ')}
-          </span>
-          <span className="text-[11px] font-black text-gray-500">Ver reglas →</span>
-        </button>
+      {/* ── Avisos: lo que hay que atender con este cliente ── */}
+      {(avisoVence || alertas.length > 0) && (
+        <div className={`space-y-2 rounded-2xl border px-4 py-3 text-sm ${hayBloqueo ? 'border-rose-200 bg-rose-50 text-rose-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+          {avisoVence && (
+            <div className="flex gap-2.5">
+              <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+              <span>
+                Su membresía <b>{restan === 0 ? 'vence hoy' : `vence en ${restan} ${restan === 1 ? 'día' : 'días'}`}</b> ({fecha(actual.fecha_fin, false)}) y no se le cobrará sola. Ofrécele renovar.
+              </span>
+            </div>
+          )}
+          {alertas.map(a => (
+            <div key={a.label} className="flex gap-2.5">
+              {a.nivel === 'bloquea' ? <Ban size={16} className="mt-0.5 shrink-0" /> : <AlertTriangle size={16} className="mt-0.5 shrink-0" />}
+              <div className="min-w-0 flex-1">
+                <span><b>{a.label}: {a.val}.</b> {a.que}</span>
+                {a.accion && (
+                  <button onClick={a.accion.f} className="mt-1.5 block rounded-lg bg-[#171B24] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90">
+                    {a.accion.t} →
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
       )}
 
-      {seccion === 'plan' && <>
-      <div className="rounded-3xl p-6 text-white" style={{ background: 'linear-gradient(135deg, #171B24 0%, #262c3a 100%)' }}>
+      {/* ── Plan actual ── */}
+      <section className="rounded-[18px] border border-gray-200 bg-white p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[10px] font-black tracking-[0.18em] text-gray-400">PLAN ACTUAL</p>
-            <p className="text-2xl font-black mt-1 truncate">{actual?.paquetes?.nombre || enFila?.paquetes?.nombre || (ultimaVencida ? ultimaVencida.paquetes?.nombre : 'Sin plan')}</p>
-            <p className="text-xs text-gray-400 mt-1">
+            <p className="text-[11px] font-bold tracking-wide text-gray-500">PLAN ACTUAL</p>
+            <p className="mt-0.5 truncate text-[22px] font-black leading-tight tracking-tight text-gray-900">
+              {actual?.paquetes?.nombre || enFila?.paquetes?.nombre || (ultimaVencida ? ultimaVencida.paquetes?.nombre : 'Sin plan')}
+            </p>
+            <p className="mt-0.5 text-xs text-gray-500">
               {actual
-                ? [actual.precio_pagado ? dinero(actual.precio_pagado) : 'Sin costo', actual.origen && `vía ${actual.origen}`, paq.vigencia_dias && `${paq.vigencia_dias} días`].filter(Boolean).join(' · ')
+                ? [actual.precio_pagado ? dinero(actual.precio_pagado) : 'Sin costo', paq.vigencia_dias && `${paq.vigencia_dias} días`, actual.origen && `vía ${actual.origen}`].filter(Boolean).join(' · ')
                 : enFila ? 'Ya está pagado: empieza al terminar su plan actual, con su primera reserva'
                 : ultimaVencida ? `Terminó el ${fecha(ultimaVencida.fecha_fin)}` : 'Todavía no compra un plan'}
             </p>
           </div>
-          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${estado.c}`}>
+          <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-bold ${estado.c}`}>
             <EstadoIcon size={12} /> {estado.t}
           </span>
         </div>
 
         {actual && !actual.activacion_pendiente && (
-          <div className="mt-6 space-y-4">
-            <div className="flex items-end justify-between">
+          <>
+            <div className="mt-4 flex items-end justify-between">
               <div>
-                <div className="flex items-center gap-2">
-                  <p className="text-4xl font-black leading-none">{Math.max(0, restan ?? 0)}</p>
-                  {actual?.estatus === 'Pausada' && (
-                    <span className="bg-amber-400/20 text-amber-300 text-[10px] font-black px-2 py-1 rounded-md uppercase tracking-wider flex items-center gap-1">
-                      ❄️ Congelados
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-gray-400 mt-1">
-                  {actual?.estatus === 'Pausada' ? 'días de plan congelados' : (restan === 1 ? 'día restante' : 'días restantes')}
+                <p className="text-4xl font-black leading-none text-gray-900">{Math.max(0, restan ?? 0)}</p>
+                <p className="mt-1 text-xs text-gray-500">
+                  {actual.estatus === 'Pausada' ? 'días de plan congelados' : (restan === 1 ? 'día restante' : 'días restantes')}
                 </p>
               </div>
-
-              {total && actual?.estatus !== 'Pausada' && (
+              {total != null && actual.estatus !== 'Pausada' && (
                 <div className="text-right">
-                  <p className="text-2xl font-black leading-none">{Math.max(0, total - usadas)}</p>
-                  <p className="text-xs text-gray-400 mt-1">clases disponibles</p>
+                  <p className="text-2xl font-black leading-none text-gray-900">{Math.max(0, total - usadas)}</p>
+                  <p className="mt-1 text-xs text-gray-500">{total - usadas === 1 ? 'clase disponible' : 'clases disponibles'}</p>
                 </div>
               )}
             </div>
 
-            {actual?.estatus === 'Pausada' && (
-              <div className="bg-amber-400/10 border border-amber-400/20 rounded-2xl p-3.5 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-amber-300 font-bold flex items-center gap-1.5">
-                    <Clock size={13} /> Se pausó el:
-                  </span>
-                  <span className="text-white font-black">{fecha(actual.fecha_inicio_pausa, false)}</span>
-                </div>
-
-                <div className="flex items-center justify-between text-xs border-t border-amber-400/10 pt-2">
-                  <span className="text-gray-300 font-medium">Pausa autorizada:</span>
-                  <span className="text-amber-300 font-black">+{actual.dias_pausa_programados || 0} días</span>
-                </div>
-
-                <div className="flex items-center justify-between text-xs border-t border-amber-400/10 pt-2">
-                  <span className="text-gray-300 font-medium">Nueva fecha de vencimiento:</span>
-                  <span className="text-emerald-400 font-black">{fecha(actual.fecha_fin, false)}</span>
-                </div>
+            {actual.estatus === 'Pausada' && (
+              <div className="mt-3 space-y-1.5 rounded-2xl bg-sky-50 px-4 py-3 text-xs">
+                <div className="flex justify-between"><span className="text-sky-700">Se pausó el</span><b className="text-gray-900">{fecha(actual.fecha_inicio_pausa, false)}</b></div>
+                <div className="flex justify-between"><span className="text-sky-700">Días de pausa autorizados</span><b className="text-gray-900">+{actual.dias_pausa_programados || 0} días</b></div>
+                <div className="flex justify-between"><span className="text-sky-700">Nueva fecha de vencimiento</span><b className="text-emerald-700">{fecha(actual.fecha_fin, false)}</b></div>
               </div>
             )}
 
-            <div className="h-2 rounded-full bg-white/10 overflow-hidden">
-              <div 
-                className={`h-full rounded-full ${actual?.estatus === 'Pausada' ? 'bg-amber-400' : (restan ?? 99) <= 7 ? 'bg-orange-400' : 'bg-emerald-400'}`} 
-                style={{ width: `${pctTiempo}%` }} 
-              />
+            <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-gray-100">
+              <div className={`h-full rounded-full ${actual.estatus === 'Pausada' ? 'bg-sky-400' : (restan ?? 99) <= 7 ? 'bg-orange-400' : 'bg-emerald-500'}`}
+                style={{ width: `${pctTiempo}%` }} />
             </div>
-
-            <div className="flex justify-between text-[11px] text-gray-400">
-              <span>Inició {fecha(actual.fecha_inicio, false)}</span>
+            <div className="mt-1.5 flex justify-between text-xs text-gray-500">
+              <span>Empezó {fecha(actual.fecha_inicio, false)}</span>
               <span>Vence {fecha(actual.fecha_fin, false)}</span>
             </div>
-          </div>
+          </>
         )}
 
         {actual?.activacion_pendiente && (
-          <div className="mt-5 bg-white/5 rounded-2xl p-4 text-sm text-gray-300 leading-5">
-            ⏳ Su plan <b className="text-white">todavía no empieza a contar</b>. Arranca con sus {paq.vigencia_dias} días completos el día que reserve su primera clase
+          <div className="mt-4 rounded-2xl bg-gray-50 px-4 py-3 text-sm leading-5 text-gray-600">
+            Su plan <b className="text-gray-900">todavía no empieza a contar</b>. Arranca con sus {paq.vigencia_dias} días completos el día que reserve su primera clase
             {actual.fecha_compra ? <> (lo compró el {fecha(actual.fecha_compra)}; si no reserva, se activa solo a los 30 días)</> : null}.
           </div>
         )}
+      </section>
 
-        {!actual && !enFila && (
-          <button onClick={() => setModalPago(true)} className="mt-5 w-full py-3 rounded-2xl bg-white text-gray-900 text-sm font-black hover:bg-gray-100 transition">
-            Cobrarle un plan →
-          </button>
-        )}
-      </div>
-
+      {/* ── Renovación automática (solo planes recurrentes) ── */}
       {actual && paq.es_recurrente && (
-        <div className={`rounded-2xl border p-4 flex items-center gap-4 ${
-          actual.renovacion_cancelada ? 'bg-red-50 border-red-100'
-          : actual.stripe_subscription_id ? 'bg-emerald-50 border-emerald-100' : 'bg-amber-50 border-amber-100'}`}>
-          <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-            actual.renovacion_cancelada ? 'bg-red-100 text-red-600' : actual.stripe_subscription_id ? 'bg-emerald-100 text-emerald-600' : 'bg-amber-100 text-amber-600'}`}>
-            {actual.stripe_subscription_id && !actual.renovacion_cancelada ? <Repeat size={18} /> : actual.renovacion_cancelada ? <XCircle size={18} /> : <CreditCard size={18} />}
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className={`text-sm font-black ${actual.renovacion_cancelada ? 'text-red-700' : actual.stripe_subscription_id ? 'text-emerald-800' : 'text-amber-800'}`}>
-              {actual.renovacion_cancelada ? 'Renovación automática cancelada'
-                : actual.stripe_subscription_id ? 'Renovación automática activa' : 'Plan recurrente sin tarjeta'}
+        <div className={`flex items-center gap-3 rounded-2xl border px-4 py-3 ${
+          actual.renovacion_cancelada ? 'border-rose-200 bg-rose-50' : actual.stripe_subscription_id ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50'}`}>
+          <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white ${
+            actual.renovacion_cancelada ? 'text-rose-600' : actual.stripe_subscription_id ? 'text-emerald-600' : 'text-amber-600'}`}>
+            {actual.stripe_subscription_id && !actual.renovacion_cancelada ? <Repeat size={17} /> : actual.renovacion_cancelada ? <XCircle size={17} /> : <CreditCard size={17} />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className={`text-sm font-black ${actual.renovacion_cancelada ? 'text-rose-700' : actual.stripe_subscription_id ? 'text-emerald-800' : 'text-amber-800'}`}>
+              {actual.renovacion_cancelada ? 'Cobro automático cancelado'
+                : actual.stripe_subscription_id ? 'Cobro automático activo' : 'Plan mensual sin tarjeta guardada'}
             </p>
-            <p className="text-xs text-gray-600 mt-0.5 leading-4">
+            <p className="mt-0.5 text-xs leading-4 text-gray-600">
               {actual.renovacion_cancelada ? `No se le volverá a cobrar. Su plan termina el ${fecha(actual.fecha_fin)}.`
                 : actual.stripe_subscription_id ? (actual.activacion_pendiente
                     ? 'El primer cobro se programa cuando arranque su plan.'
-                    : `Stripe le cobra el ${fecha(actual.fecha_fin)} y su plan se extiende solo.`)
+                    : `Stripe le cobra solo el ${fecha(actual.fecha_fin)} y su plan se extiende.`)
                 : 'Al terminar no se cobrará solo. Cóbrale con su tarjeta o envíale el cobro a su app para guardarla.'}
             </p>
           </div>
           {esDireccion && actual.stripe_subscription_id && (
             <button onClick={() => cambiarRenovacion(!actual.renovacion_cancelada)} disabled={cambiandoRenov}
-              className={`text-xs font-black px-3 py-2 rounded-xl transition disabled:opacity-50 shrink-0 ${
-                actual.renovacion_cancelada ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'bg-white border border-red-200 text-red-600 hover:bg-red-50'}`}>
-              {cambiandoRenov ? '…' : actual.renovacion_cancelada ? 'Reactivar' : 'Cancelar renovación'}
+              className={`shrink-0 rounded-xl px-3 py-2 text-xs font-bold transition disabled:opacity-50 ${
+                actual.renovacion_cancelada ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'border border-rose-200 bg-white text-rose-600 hover:bg-rose-50'}`}>
+              {cambiandoRenov ? '…' : actual.renovacion_cancelada ? 'Reactivar' : 'Cancelar cobro automático'}
             </button>
           )}
         </div>
       )}
 
-      {/* ── Acciones con permisos exactos ── */}
-      <Tarjeta icon={<Layers size={15} />} titulo="Acciones" ayuda="Lo que puedes hacer con la membresía de este cliente.">
-        <div className="grid grid-cols-2 gap-2.5">
-          <Accion tono="oscuro" icon={<RefreshCw size={14} />} titulo={actual ? 'Renovar o cambiar plan' : 'Cobrar un plan'}
-            desc="Con su tarjeta guardada o enviándole el cobro a su app" onClick={() => setModalPago(true)} />
-          
-          {/* 👈 Gerencia SÍ puede editar fechas */}
-          <Accion tono="indigo" icon={<Calendar size={14} />} titulo="Editar fechas"
-            desc={actual ? `Mover el inicio o fin de ${actual.paquetes?.nombre}` : 'Necesita un plan activo'}
-            onClick={() => actual && setMembFechas(actual.id)}
-            bloqueado={!esDireccionOGerencia ? 'Solo Dirección y Gerencia' : !actual ? 'Necesita un plan activo' : undefined} />
-          
-          {/* 👈 Solo Dirección puede regalar */}
-          <Accion tono="verde" icon={<Gift size={14} />} titulo="Regalar un paquete" desc="Cortesía sin costo, con correo al cliente"
-            onClick={abrirCortesia} bloqueado={!esDireccion ? 'Solo dirección' : undefined} />
-          
-          {/* 👈 Solo Dirección puede migrar */}
-          <Accion tono="indigo" icon={<Layers size={14} />} titulo="Migrar membresía" desc="Registrar plan anterior sin cobro ni cargos"
-            onClick={abrirMigracion} bloqueado={!esDireccionOGerencia ? 'Solo dirección y Gerencia' : undefined} />
-          
-          {/* 👈 Dirección y Gerencia pueden pausar o reanudar */}
+      {/* ── Acción principal (si ya tiene un plan pagado en fila, no se ofrece cobrar de nuevo) ── */}
+      {!enFila && <button onClick={() => setModalPago(true)}
+        className="flex w-full items-center gap-3 rounded-2xl bg-[#171B24] px-4 py-3.5 text-left text-white transition hover:opacity-95">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/10"><RefreshCw size={17} /></span>
+        <span className="min-w-0 flex-1">
+          <b className="block text-sm font-black">{actual ? 'Renovar o cambiar de plan' : 'Cobrarle un plan'}</b>
+          <span className="block text-xs text-white/55">Cobra con su tarjeta guardada o mándale el cobro a su app</span>
+        </span>
+        <ChevronRight size={18} />
+      </button>}
+
+      {/* ── Otras acciones (con permisos) ── */}
+      <div>
+        <p className="mb-2 text-sm font-black text-gray-900">Otras acciones</p>
+        <div className="grid grid-cols-2 gap-2">
+          <Accion tono="verde" icon={<Gift size={16} />} titulo="Regalar un paquete" desc="Sin costo; le llega un correo"
+            onClick={abrirCortesia} bloqueado={!esDireccion ? 'Solo Dirección' : undefined} />
           {actual?.estatus === 'Pausada' ? (
-            <Accion tono="verde" icon={<Play size={14} />} titulo="Reanudar membresía" desc="Descongelar plan y ajustar fecha de vencimiento"
+            <Accion tono="verde" icon={<Play size={16} />} titulo="Reanudar membresía" desc="Descongela el plan y ajusta el vencimiento"
               onClick={() => setReanudarOpen(true)} bloqueado={!esDireccionOGerencia ? 'Solo Dirección y Gerencia' : undefined} />
           ) : (
-            <Accion tono="azul" icon={<Snowflake size={14} />} titulo="Pausar membresía" desc="Congelar días y extender la fecha de vencimiento"
+            <Accion tono="azul" icon={<Snowflake size={16} />} titulo="Pausar membresía" desc="Congela días y recorre el vencimiento"
               onClick={() => setPausarOpen(true)} bloqueado={!esDireccionOGerencia ? 'Solo Dirección y Gerencia' : !actual ? 'Necesita un plan activo' : undefined} />
           )}
-
-          <Accion icon={<RotateCcw size={14} />} titulo="Reembolsar" desc="" bloqueado="Próximamente" />
+          <Accion icon={<Calendar size={16} />} titulo="Cambiar fechas" desc="Mover el inicio o el vencimiento del plan"
+            onClick={() => actual && setMembFechas(actual.id)}
+            bloqueado={!esDireccionOGerencia ? 'Solo Dirección y Gerencia' : !actual ? 'Necesita un plan activo' : undefined} />
+          <Accion icon={<Layers size={16} />} titulo="Registrar plan anterior" desc="Migración del sistema viejo, sin cobro"
+            onClick={abrirMigracion} bloqueado={!esDireccionOGerencia ? 'Solo Dirección y Gerencia' : undefined} />
         </div>
-      </Tarjeta>
+      </div>
 
-      {/* Si el plan actual está pausado: quién lo pausó, cuándo y por qué, aquí mismo */}
+      {/* Si el plan está pausado: quién lo pausó, cuándo y por qué */}
       {actual?.estatus === 'Pausada' && tarjetaPausas(actual.id)}
 
       {enCola && (
-        <div className="rounded-2xl border-2 border-dashed border-indigo-200 bg-indigo-50/60 p-4 flex items-center gap-4">
-          <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0"><Clock size={18} /></div>
-          <div className="flex-1 min-w-0">
-            <p className="text-[10px] font-black tracking-widest text-indigo-500">SIGUE DESPUÉS · YA PAGADO</p>
+        <div className="flex items-center gap-3 rounded-2xl border-2 border-dashed border-indigo-200 bg-indigo-50/60 px-4 py-3">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-indigo-600"><Clock size={17} /></span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-bold tracking-wide text-indigo-600">SIGUE DESPUÉS · YA PAGADO</p>
             <p className="text-sm font-black text-gray-900">{enCola.paquetes?.nombre}</p>
             <p className="text-xs text-gray-500">{fecha(enCola.fecha_inicio)} → {fecha(enCola.fecha_fin)}</p>
           </div>
           {esDireccionOGerencia && (
-            <button onClick={() => setMembFechas(enCola.id)} className="text-xs font-bold text-indigo-600 hover:underline shrink-0">Editar fechas</button>
+            <button onClick={() => setMembFechas(enCola.id)} className="shrink-0 text-xs font-bold text-indigo-600 hover:underline">Cambiar fechas</button>
           )}
         </div>
       )}
 
-      </>}
-
-      {seccion === 'reglas' && (
-        actual ? (
-          <div className="space-y-2.5">
-            <p className="text-[11px] text-gray-400 px-1">
-              Lo que aplica para <b className="text-gray-700">{actual.paquetes?.nombre}</b>.
-            </p>
+      {/* ── Reglas de su plan ── */}
+      {actual && (
+        <Tarjeta icon={<Ticket size={15} />} titulo="Reglas de su plan" ayuda={`Lo que aplica para ${actual.paquetes?.nombre || 'su plan'}.`}>
+          <div>
             {reglas.map(r => {
               const st = SEMAFORO[r.nivel]
               return (
-                <div key={r.label} className={`rounded-2xl border p-4 flex gap-3.5 ${st.caja}`}>
-                  <div className="relative shrink-0">
-                    <div className="w-10 h-10 rounded-xl bg-white border border-gray-100 text-gray-600 flex items-center justify-center">{r.icon}</div>
-                    <span className={`absolute -top-1 -right-1 w-3 h-3 rounded-full border-2 border-white ${st.punto}`} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wide">{r.label}</p>
-                      {r.nivel !== 'ok' && <span className={`text-[10px] font-black uppercase ${st.texto}`}>{st.etiqueta}</span>}
+                <div key={r.label} className="flex gap-3 border-b border-gray-100 py-2.5 last:border-0">
+                  <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${st.punto}`} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="text-[13px] text-gray-500">{r.label}</span>
+                      <b className={`text-right text-[13px] font-black ${r.nivel === 'ok' ? 'text-gray-900' : st.texto}`}>{r.val}</b>
                     </div>
-                    <p className={`text-base font-black mt-0.5 ${st.texto}`}>{r.val}</p>
-                    <p className="text-xs text-gray-500 mt-1 leading-4">{r.que}</p>
-                    {r.accion && (
-                      <button onClick={r.accion.f} className="mt-2.5 text-xs font-black px-3 py-1.5 rounded-lg bg-gray-900 text-white hover:bg-gray-800">{r.accion.t} →</button>
-                    )}
+                    <p className="mt-0.5 text-xs leading-4 text-gray-400">{r.que}</p>
                   </div>
                 </div>
               )
             })}
           </div>
-        ) : (
-          <p className="text-sm text-gray-400 text-center py-10 bg-gray-50 rounded-2xl">Las reglas aparecen cuando tenga un plan activo.</p>
-        )
+        </Tarjeta>
       )}
 
-      {seccion === 'historial' && <Tarjeta icon={<History size={15} />} titulo="Historial de planes" ayuda="Todos los planes que ha tenido, del más reciente al más antiguo.">
+      {/* ── Planes anteriores ── */}
+      <Tarjeta icon={<History size={15} />} titulo="Planes anteriores" ayuda="Del más reciente al más antiguo.">
         {historial.length === 0 ? (
-          <p className="text-xs text-gray-400 text-center py-4 bg-gray-50 rounded-xl">Sin planes anteriores.</p>
+          <p className="rounded-xl bg-gray-50 py-4 text-center text-xs text-gray-400">Sin planes anteriores.</p>
         ) : (
-          <div className="relative pl-5">
-            <div className="absolute left-[7px] top-1 bottom-1 w-px bg-gray-200" />
-            {historial.slice(0, 10).map(m => {
-              const color = m.estatus === 'Cancelada' ? 'bg-red-400' : m.estatus === 'Activa' ? 'bg-emerald-500' : 'bg-gray-300'
-              return (
-                <div key={m.id} className="relative pb-4 last:pb-0">
-                  <span className={`absolute -left-5 top-1 w-3.5 h-3.5 rounded-full border-2 border-white ${color}`} />
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-[13px] font-bold text-gray-900 truncate">{m.paquetes?.nombre || 'Paquete'}</p>
-                      <p className="text-[11px] text-gray-400">{fecha(m.fecha_inicio, false)} → {fecha(m.fecha_fin, false)}{m.origen ? ` · ${m.origen}` : ''}</p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <p className="text-xs font-bold text-gray-700">{m.precio_pagado ? dinero(m.precio_pagado) : 'Sin costo'}</p>
-                      <p className={`text-[10px] font-black uppercase ${m.estatus === 'Cancelada' ? 'text-red-500' : m.estatus === 'Activa' ? 'text-emerald-600' : 'text-gray-400'}`}>{m.estatus}</p>
-                    </div>
-                  </div>
+          <div>
+            {historial.slice(0, 10).map(m => (
+              <div key={m.id} className="flex items-center justify-between gap-3 border-b border-gray-100 py-2.5 last:border-0">
+                <div className="min-w-0">
+                  <b className="block truncate text-[13px] text-gray-900">{m.paquetes?.nombre || 'Paquete'}</b>
+                  <p className="text-xs text-gray-500">{fecha(m.fecha_inicio, false)} → {fecha(m.fecha_fin, false)}{m.origen ? ` · ${m.origen}` : ''}</p>
                 </div>
-              )
-            })}
+                <div className="shrink-0 text-right">
+                  <b className="block text-xs text-gray-700">{m.precio_pagado ? dinero(m.precio_pagado) : 'Sin costo'}</b>
+                  <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                    m.estatus === 'Cancelada' ? 'bg-rose-50 text-rose-600' : m.estatus === 'Activa' ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>{m.estatus}</span>
+                </div>
+              </div>
+            ))}
           </div>
         )}
-      </Tarjeta>}
+      </Tarjeta>
 
-      {seccion === 'historial' && (tarjetaPausas() || (
-        <Tarjeta icon={<Snowflake size={15} />} titulo="Pausas de la membresía" ayuda="Quién pausó o reanudó el plan, cuándo y por qué.">
-          <p className="text-xs text-gray-400 text-center py-4 bg-gray-50 rounded-xl">Nunca se ha pausado una membresía de este cliente.</p>
-        </Tarjeta>
-      ))}
+      {/* Historial de pausas (si alguna vez se pausó y ahorita no está pausada) */}
+      {actual?.estatus !== 'Pausada' && tarjetaPausas()}
 
       {modalPaquete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div onClick={() => setModalPaquete(false)} className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
-          <div className="relative bg-white rounded-2xl shadow-2xl p-6 w-full max-w-sm space-y-4">
+          <div className="relative bg-white rounded-[24px] shadow-2xl p-6 w-full max-w-sm space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><Gift size={18} /></div>
               <div>
@@ -726,7 +676,7 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
               <button onClick={() => { setModalPaquete(false); setCancelarRenov(false) }}
                 className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-bold text-gray-700 hover:bg-gray-50">Cancelar</button>
               <button onClick={asignarCortesia} disabled={!paqueteSel || asignando}
-                className="flex-1 py-2.5 bg-gray-900 text-white rounded-xl text-sm font-bold hover:bg-gray-700 disabled:opacity-40">
+                className="flex-1 py-2.5 bg-[#171B24] text-white rounded-xl text-sm font-bold hover:bg-gray-700 disabled:opacity-40">
                 {asignando ? 'Regalando…' : 'Regalar'}
               </button>
             </div>
@@ -737,7 +687,7 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
       {modalMigracion && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div onClick={() => setModalMigracion(false)} className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
-          <div className="relative bg-white rounded-2xl shadow-2xl p-6 w-full max-w-sm space-y-4">
+          <div className="relative bg-white rounded-[24px] shadow-2xl p-6 w-full max-w-sm space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center"><Layers size={18} /></div>
               <div>
