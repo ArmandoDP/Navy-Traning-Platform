@@ -184,50 +184,47 @@ export default function DrawerEditarCliente({ isOpen, cliente, onClose, onSucces
     <>
       {toast && <ToastExito titulo="Cliente actualizado" mensaje="Los cambios se guardaron correctamente." onClose={() => setToast(false)} />}
 
-      <div onClick={onClose} className="fixed inset-0 z-40 bg-black/30 backdrop-blur-sm" />
+      <div onClick={onClose} className="fixed inset-0 z-[60] bg-gray-900/35 backdrop-blur-[2px]" />
 
-      <div className="fixed top-0 right-0 z-50 h-full w-full max-w-xl bg-gray-50 shadow-2xl flex flex-col">
+      <div className="fixed bottom-3 right-3 top-3 z-[61] flex w-[min(600px,calc(100vw-24px))] flex-col overflow-hidden rounded-[24px] bg-white shadow-2xl">
 
-        {/* Encabezado */}
-        <div className="bg-white px-6 pt-5 pb-0 border-b border-gray-100">
-          <div className="flex items-start gap-4">
-            <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-base font-black shrink-0 ${info.avatar}`}>{iniciales}</div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-lg font-black text-gray-900 truncate">{cliente.nombre_completo || 'Sin nombre'}</h2>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide ${info.badge}`}>{info.etiqueta}</span>
-                {cliente.origen === 'Migración' && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide bg-amber-100 text-amber-700">Sistema anterior</span>
-                )}
+        {/* Encabezado oscuro (mismo estilo que el perfil) */}
+        <header className="shrink-0 p-6 text-white" style={{ background: '#171B24' }}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-4">
+              <span className="grid h-14 w-14 shrink-0 place-items-center rounded-[18px] bg-white text-lg font-black text-gray-900">{iniciales}</span>
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold tracking-wide text-white/55">EDITAR CLIENTE</p>
+                <h2 className="truncate text-xl font-black tracking-tight">{cliente.nombre_completo || 'Sin nombre'}</h2>
+                <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-bold">
+                  <span className="rounded-lg bg-white px-2 py-0.5 text-gray-900">{info.etiqueta}</span>
+                  {sucursal && <span className="flex items-center gap-1 rounded-lg bg-white/10 px-2 py-0.5"><MapPin size={10} /> {sucursal}</span>}
+                  <span className="flex items-center gap-1 rounded-lg bg-white/10 px-2 py-0.5"><Calendar size={10} /> Desde {fechaLarga(cliente.created_at)}</span>
+                  {cliente.origen === 'Migración' && <span className="rounded-lg bg-amber-400/15 px-2 py-0.5 text-amber-300">Sistema anterior</span>}
+                </div>
               </div>
-              <p className="text-xs text-gray-400 truncate mt-0.5">{cliente.email}</p>
-              <div className="flex items-center gap-3 mt-1.5 text-[11px] text-gray-400">
-                {sucursal && <span className="flex items-center gap-1"><MapPin size={11} /> {sucursal}</span>}
-                <span className="flex items-center gap-1"><Calendar size={11} /> Desde {fechaLarga(cliente.created_at)}</span>
-              </div>
-              <p className="text-[11px] text-gray-500 mt-1.5">{info.descripcion}</p>
             </div>
-            <button onClick={onClose} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400"><X size={18} /></button>
+            <button onClick={onClose} className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-white/60 hover:bg-white/10 hover:text-white"><X size={18} /></button>
           </div>
+          <p className="mt-3 text-xs text-white/55">{info.descripcion}</p>
+        </header>
 
-          {/* Pestañas */}
-          <div className="flex gap-1 mt-4 -mb-px overflow-x-auto">
-            {tabs.map(t => {
-              const Icon = t.icon
-              const activo = tab === t.key
-              return (
-                <button key={t.key} onClick={() => setTab(t.key)}
-                  className={`flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap transition ${
-                    activo ? 'border-gray-900 text-gray-900' : 'border-transparent text-gray-400 hover:text-gray-700'}`}>
-                  <Icon size={13} /> {t.label}
-                </button>
-              )
-            })}
-          </div>
-        </div>
+        {/* Pestañas */}
+        <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-gray-100 px-4 py-2.5">
+          {tabs.map(t => {
+            const Icon = t.icon
+            return (
+              <button key={t.key} onClick={() => setTab(t.key)}
+                className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-[13px] font-bold transition ${
+                  tab === t.key ? 'bg-[#171B24] text-white' : 'text-gray-500 hover:bg-gray-100'}`}>
+                <Icon size={13} /> {t.label}
+              </button>
+            )
+          })}
+        </nav>
 
         {/* Contenido */}
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="flex-1 overflow-y-auto bg-gray-50/60 p-5">
           {error && <div className="mb-4 text-xs font-bold text-red-700 bg-red-50 border border-red-100 rounded-xl p-3">{error}</div>}
 
           {tab === 'datos' && (
@@ -251,10 +248,10 @@ export default function DrawerEditarCliente({ isOpen, cliente, onClose, onSucces
 
         {/* Pie */}
         {muestraGuardar && (
-          <div className="bg-white border-t border-gray-100 px-6 py-4 flex gap-3">
+          <div className="flex shrink-0 gap-3 border-t border-gray-100 bg-white px-5 py-4">
             <button onClick={onClose} className="flex-1 py-3 border border-gray-200 rounded-xl text-sm font-bold text-gray-700 hover:bg-gray-50">Cancelar</button>
             <button onClick={guardar} disabled={guardando}
-              className="flex-1 py-3 bg-gray-900 text-white rounded-xl text-sm font-bold hover:bg-gray-800 disabled:opacity-50">
+              className="flex-1 py-3 bg-[#171B24] text-white rounded-xl text-sm font-bold hover:opacity-90 disabled:opacity-50">
               {guardando ? 'Guardando...' : 'Guardar cambios'}
             </button>
           </div>

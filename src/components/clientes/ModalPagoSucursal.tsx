@@ -4,7 +4,7 @@
 import { useState, useEffect } from 'react'
 import QRCode from 'qrcode'
 import { X, RefreshCw, CheckCircle2, CreditCard, ChevronRight, Smartphone, Wallet,
-         Copy, Lock, AlertTriangle, Loader2 } from 'lucide-react'
+         Copy, Lock, AlertTriangle, Loader2, CalendarClock, Zap } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { logActividad } from '@/lib/log-actividad'
 import { useAuth } from '@/context/AuthContext'
@@ -13,6 +13,7 @@ interface Props { isOpen: boolean; cliente: any; onClose: () => void; onSuccess:
 
 type Metodo = 'tarjeta' | 'app' | 'Terminal'
 type Paso   = 'form' | 'resumen' | 'esperando' | 'exito'
+type Empieza = '' | 'hoy' | 'al_terminar'
 
 // true = solo dirección ve la opción "Terminal"; false = todo el staff que cobra puede usarla
 const TERMINAL_SOLO_DIRECCION = false
@@ -59,6 +60,7 @@ export default function ModalPagoSucursal({ isOpen, cliente, onClose, onSuccess 
   const [qr,              setQr]              = useState('')
   const [copiado,         setCopiado]         = useState(false)
   const [resultado,       setResultado]       = useState<any>(null)
+  const [empieza,         setEmpieza]         = useState<Empieza>('')
 
   const paqueteSel = paquetes.find(p => p.id === paqueteId)
   const enLinea    = metodo === 'tarjeta' || metodo === 'app'
@@ -71,9 +73,17 @@ export default function ModalPagoSucursal({ isOpen, cliente, onClose, onSuccess 
   const precio     = promoSel ? Number(promoSel.precio_final) : precioBase
 
   const hoy         = new Date(Date.now() - 6 * 3600 * 1000).toISOString().split('T')[0]
-  const fechaVenc   = cliente.fecha_venc_plan || cliente.fecha_vencimiento_memb
-  const tieneMemb   = !!fechaVenc && fechaVenc > hoy
+  const finActual   = membresiaActiva?.fecha_fin ? String(membresiaActiva.fecha_fin).slice(0, 10) : ''
+  const fechaVenc   = finActual || cliente.fecha_venc_plan || cliente.fecha_vencimiento_memb
+  const tieneMemb   = !!fechaVenc && fechaVenc > hoy && empieza !== 'hoy'
   const fechaInicio = tieneMemb ? fechaVenc : hoy
+  // Si ya tiene plan, recepción elige cuándo empieza el nuevo (con tarjeta guardada o en terminal)
+  const preguntarCuando = !!membresiaActiva && !!finActual && finActual >= hoy && metodo !== 'app'
+  const diasQuedan  = finActual ? Math.max(0, Math.round((new Date(`${finActual}T12:00:00`).getTime() - new Date(`${hoy}T12:00:00`).getTime()) / 86400000)) : 0
+  const recurrente  = !!paqueteSel?.es_recurrente
+  // Tarjeta + plan mensual + "al terminar": hoy no se cobra nada, Stripe cobra solo ese día
+  const soloProgramarSi = (e: Empieza) => preguntarCuando && e === 'al_terminar' && metodo === 'tarjeta' && recurrente && diasQuedan > 0
+  const soloProgramar = soloProgramarSi(empieza)
   const fechaFin    = paqueteSel?.vigencia_dias ? calcularFechaFin(fechaInicio, paqueteSel.vigencia_dias) : ''
 
   const METODOS: { key: Metodo; icon: any; label: string; desc: string; deshabilitado?: string }[] = [
@@ -89,7 +99,7 @@ export default function ModalPagoSucursal({ isOpen, cliente, onClose, onSuccess 
   useEffect(() => {
     if (!isOpen) return
     setPaso('form'); setPaqueteId(''); setMonto(''); setReferencia(''); setNotas('')
-    setError(''); setSolicitud(null); setQr(''); setResultado(null); setOpciones(null)
+    setError(''); setSolicitud(null); setQr(''); setResultado(null); setOpciones(null); setEmpieza('')
 
     const cargar = async () => {
       setLoadingPaquetes(true)
@@ -152,12 +162,14 @@ export default function ModalPagoSucursal({ isOpen, cliente, onClose, onSuccess 
     if (metodo === 'tarjeta' && !opciones?.tarjeta) return setError('El cliente no tiene tarjeta guardada')
     if (!enLinea && (!monto || Number(monto) <= 0)) return setError('Ingresa el monto')
     if (metodo === 'Terminal' && !referencia) return setError('Ingresa el número de operación')
+    if (preguntarCuando && !empieza) return setError('Elige cuándo empieza el nuevo plan')
     setError(''); setPaso('resumen')
   }
 
   // ── Cobros en línea ──
   const cobrarTarjeta = async () => {
-    const r = await api('/cobros/paquete-tarjeta', 'POST', { cliente_id: cliente.id, paquete_id: paqueteId })
+    const r = await api('/cobros/paquete-tarjeta', 'POST', {
+      cliente_id: cliente.id, paquete_id: paqueteId, empieza: preguntarCuando && empieza === 'hoy' ? 'hoy' : 'al_terminar' })
     setResultado(r); setPaso('exito'); onSuccess()
   }
 
@@ -175,6 +187,17 @@ export default function ModalPagoSucursal({ isOpen, cliente, onClose, onSuccess 
 
   // ── Terminal (registro manual; ver TERMINAL_SOLO_DIRECCION) ──
   const registrarManual = async () => {
+    // Empieza hoy: su plan actual se termina hoy (y si tenía cobro automático, se cancela)
+    if (preguntarCuando && empieza === 'hoy' && membresiaActiva) {
+      const nota = `Terminó antes: el ${hoy} se cambió a ${paqueteSel?.nombre}.`
+      const { error: errCorte } = await supabase.from('membresias').update({
+        estatus: 'Vencida', fecha_fin: hoy, renovacion_cancelada: true,
+        notas: membresiaActiva.notas ? `${membresiaActiva.notas}\n${nota}` : nota,
+      }).eq('id', membresiaActiva.id)
+      if (errCorte) throw new Error('No se pudo terminar su plan actual')
+      if (membresiaActiva.stripe_subscription_id && !membresiaActiva.renovacion_cancelada)
+        await api(`/cobros/renovacion/${membresiaActiva.id}`, 'POST', { cancelar: true }).catch(() => {})
+    }
     const { error: errPago } = await supabase.from('pagos').insert({
       cliente_id: cliente.id, monto: Number(monto), metodo_pago: metodo, fecha_pago: new Date().toISOString(),
       estatus: 'Completado', concepto: `Pago en sucursal · ${paqueteSel?.nombre}`, canal: 'Navy',
@@ -265,16 +288,17 @@ export default function ModalPagoSucursal({ isOpen, cliente, onClose, onSuccess 
               <CheckCircle2 size={32} className="text-emerald-500" />
             </div>
             <div>
-              <p className="text-lg font-black text-gray-900">{resultado?.programado ? '¡Renovación programada!' : '¡Pago recibido!'}</p>
+              <p className="text-lg font-black text-gray-900">{resultado?.programado ? '¡Cobro programado!' : '¡Pago recibido!'}</p>
               <p className="text-sm text-gray-400 mt-1">
                 {resultado?.programado
-                  ? <>Se cobrará el <b>{resultado.programado}</b>, cuando termine su plan actual.</>
+                  ? <><b>Hoy no se le cobró nada.</b> Se le cobrará a su tarjeta el <b>{resultado.programado}</b> y ese día arranca su nuevo plan.</>
                   : <>Su plan quedó activo y se envió el comprobante a <b>{cliente?.email}</b>.</>}
               </p>
             </div>
             <div className="w-full bg-gray-50 border border-gray-100 rounded-xl p-4 text-left space-y-2 text-sm">
               <div className="flex justify-between"><span className="text-gray-500">Plan</span><span className="font-bold text-gray-900">{paqueteSel?.nombre}</span></div>
-              <div className="flex justify-between"><span className="text-gray-500">Monto</span><span className="font-bold text-emerald-600">{dinero(resultado?.monto ?? monto)} MXN</span></div>
+              <div className="flex justify-between"><span className="text-gray-500">{resultado?.programado ? 'Se cobrará' : 'Monto'}</span><span className="font-bold text-emerald-600">{dinero(resultado?.monto ?? monto)} MXN</span></div>
+              {resultado?.programado && <div className="flex justify-between"><span className="text-gray-500">Fecha del cobro</span><span className="font-bold text-gray-900">{resultado.programado}</span></div>}
               <div className="flex justify-between"><span className="text-gray-500">Método</span><span className="font-bold text-gray-900">{resultado?.metodo || metodo}</span></div>
             </div>
             {enLinea && <p className="text-xs text-gray-400">Su tarjeta quedó guardada para sus renovaciones, The Galley y penalizaciones.</p>}
@@ -328,7 +352,17 @@ export default function ModalPagoSucursal({ isOpen, cliente, onClose, onSuccess 
             </div>
             <div className="border border-gray-100 rounded-xl p-4 space-y-2.5">
               <p className="text-xs font-black text-gray-500 uppercase tracking-wide">Cómo se cobra</p>
-              {metodo === 'tarjeta' && <p className="text-sm text-gray-700">Se cobra en este momento a su <b>{opciones?.tarjeta?.marca} •••• {opciones?.tarjeta?.ultimos4}</b> y le llega su comprobante.</p>}
+              {metodo === 'tarjeta' && (soloProgramar
+                ? <p className="text-sm text-gray-700"><b>Hoy no se le cobra nada.</b> El <b>{fmtFecha(finActual)}</b> se le cobra solo a su <b>{opciones?.tarjeta?.marca} •••• {opciones?.tarjeta?.ultimos4}</b> y ese día arranca el nuevo plan.</p>
+                : <p className="text-sm text-gray-700">Se cobra <b>en este momento</b> a su <b>{opciones?.tarjeta?.marca} •••• {opciones?.tarjeta?.ultimos4}</b> y le llega su comprobante.</p>)}
+              {preguntarCuando && empieza === 'hoy' && (
+                <p className="text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2">
+                  El nuevo plan <b>arranca hoy</b>. Su plan actual ({membresiaActiva?.paquetes?.nombre}) se termina hoy{diasQuedan > 0 ? <> y <b>pierde {diasQuedan} {diasQuedan === 1 ? 'día' : 'días'}</b></> : null}.
+                </p>
+              )}
+              {preguntarCuando && empieza === 'al_terminar' && !soloProgramar && (
+                <p className="text-xs text-gray-600 bg-gray-50 rounded-lg px-3 py-2">El nuevo plan arranca el <b>{fmtFecha(finActual)}</b>, cuando termine el que tiene.</p>
+              )}
               {metodo === 'app' && <p className="text-sm text-gray-700">Le llega el cobro a su app y por correo. Paga desde su celular y <b>su tarjeta queda guardada</b>. Tú ves aquí cuando pague.</p>}
               {!enLinea && <p className="text-sm text-gray-700">Se registra como pago en <b>{metodo}</b>{referencia ? ` (operación ${referencia})` : ''}.</p>}
               {paqueteSel?.es_recurrente && enLinea && <p className="text-xs text-indigo-700 bg-indigo-50 rounded-lg px-3 py-2">Plan con renovación automática: se le volverá a cobrar al terminar cada periodo.</p>}
@@ -345,7 +379,7 @@ export default function ModalPagoSucursal({ isOpen, cliente, onClose, onSuccess 
               <button onClick={() => { setError(''); setPaso('form') }} className="flex-1 py-3 border border-gray-200 rounded-xl text-sm font-bold text-gray-700 hover:bg-gray-50">← Editar</button>
               <button onClick={confirmar} disabled={loading} className="flex-1 py-3 rounded-xl text-sm font-bold text-white disabled:opacity-50" style={{ backgroundColor: '#171B24' }}>
                 {loading ? <RefreshCw size={14} className="animate-spin mx-auto" />
-                  : metodo === 'tarjeta' ? `Cobrar ${dinero(precio)}`
+                  : metodo === 'tarjeta' ? (soloProgramar ? `Programar cobro del ${fmtFecha(finActual)}` : `Cobrar ${dinero(precio)} ahora`)
                   : metodo === 'app' ? 'Enviar cobro' : 'Confirmar y registrar'}
               </button>
             </div>
@@ -424,6 +458,42 @@ export default function ModalPagoSucursal({ isOpen, cliente, onClose, onSuccess 
                 </div>
               )}
             </div>
+
+            {preguntarCuando && paqueteId && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-gray-700">¿Cuándo empieza el nuevo plan?</label>
+                <div className="space-y-2">
+                  {([
+                    { k: 'al_terminar' as Empieza, icon: CalendarClock,
+                      t: `Cuando termine su plan actual (${fmtFecha(finActual)})`,
+                      d: soloProgramarSi('al_terminar')
+                        ? 'Hoy NO se le cobra nada. Ese día se le cobra solo a su tarjeta y arranca el nuevo plan.'
+                        : 'Se cobra hoy y el nuevo plan arranca cuando termine el que tiene.' },
+                    { k: 'hoy' as Empieza, icon: Zap,
+                      t: 'Hoy mismo',
+                      d: `Se cobra hoy y el nuevo plan arranca hoy. Su plan actual (${membresiaActiva?.paquetes?.nombre || 'el que tiene'}) se termina hoy${diasQuedan > 0 ? ` y pierde los ${diasQuedan} ${diasQuedan === 1 ? 'día' : 'días'} que le quedaban` : ''}.` },
+                  ]).map(o => {
+                    const activo = empieza === o.k
+                    return (
+                      <button key={o.k} type="button" onClick={() => { setEmpieza(o.k); setError('') }}
+                        className={`w-full flex items-start gap-3 px-4 py-3 rounded-xl border-2 text-left transition ${
+                          activo ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'}`}>
+                        <o.icon size={18} className="shrink-0 mt-0.5" />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-bold">{o.t}</p>
+                          <p className={`text-[11px] leading-4 ${activo ? 'text-gray-300' : 'text-gray-500'}`}>{o.d}</p>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+            {metodo === 'app' && membresiaActiva && finActual >= hoy && paqueteId && (
+              <p className="text-[11px] text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
+                Si paga desde su app, el nuevo plan arranca cuando termine el que tiene ({fmtFecha(finActual)}). Para que empiece hoy, cóbrale con su tarjeta guardada.
+              </p>
+            )}
 
             {!enLinea && (
               <>
