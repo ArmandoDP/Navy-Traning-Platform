@@ -104,11 +104,13 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
 
   const esCoach = f.tipo === 'Coach'
   const pago = f.tipo_pago || (esCoach ? 'Por clase' : 'Fijo')
+  // Da clases: coaches, o cualquier otro puesto con "Fijo + clases" (ej. un Manager que también es coach)
+  const imparte = esCoach || pago === 'Fijo + clases'
   const faltantes = [
     !f.nombre.trim() && 'nombre',
     !f.primer_apellido.trim() && 'primer apellido',
     !f.tipo && 'puesto',
-    esCoach && !f.nivel && 'nivel',
+    imparte && !f.nivel && 'nivel de coach',
     f.sucursales_ids.length === 0 && 'al menos una sucursal',
     !emailOk(f.email) && 'un correo válido',
     // El teléfono solo se revisa si lo cambiaron (hay gente con teléfonos viejos cortos o con lada que bloqueaban el botón)
@@ -133,13 +135,13 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
       email: f.email.trim() ? limpiarCorreo(f.email) : null,
       telefono: f.telefono.trim() || null, rfc_identificacion: f.rfc.trim() || null,
       fecha_ingreso: f.fecha_ingreso || null, estatus: f.estatus,
-      tipo: f.tipo, rol: f.rol, nivel: esCoach ? f.nivel || null : null,
+      tipo: f.tipo, rol: f.rol, nivel: imparte ? f.nivel || null : null,
       sucursal_asignada_id: f.sucursal_asignada_id || f.sucursales_ids[0] || null,
       tipo_pago: pago,
       sueldo_fijo: pago.startsWith('Fijo') && f.sueldo_fijo ? Number(f.sueldo_fijo) : null,
       // La tarifa por hora solo se toca si cobra por hora (así no se pierde si alguien cambia de esquema y regresa)
       ...(pago === 'Por hora' ? { tarifa_hora: Number(f.tarifa_hora) || 0 } : {}),
-      pago_en_efectivo: f.pago_en_efectivo, bio: esCoach ? f.bio.trim() || null : null,
+      pago_en_efectivo: f.pago_en_efectivo, bio: imparte ? f.bio.trim() || null : null,
       contacto_emergencia_nombre: f.contacto_emergencia_nombre.trim() || null,
       contacto_emergencia_relacion: f.contacto_emergencia_relacion.trim() || null,
       contacto_emergencia_telefono: f.contacto_emergencia_telefono.trim() || null,
@@ -161,7 +163,7 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
         await supabase.from('staff_sucursales').insert(f.sucursales_ids.map(s => ({ staff_id: id, sucursal_id: s })))
       }
       await supabase.from('staff_categorias').delete().eq('staff_id', id)
-      if (esCoach && f.categorias.length) {
+      if (imparte && f.categorias.length) {
         await supabase.from('staff_categorias').insert(f.categorias.map(c => ({ staff_id: id, categoria: c })))
       }
 
@@ -265,9 +267,19 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
                     {TIPOS.map(t => <Opcion key={t} on={f.tipo === t} onClick={() => set('tipo', t)}>{t === 'Front' ? 'Front Desk' : t}</Opcion>)}
                   </div>
                 </Campo>
-                {esCoach && (
+                {!esCoach && f.tipo && (
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-gray-200 px-3.5 py-3 text-sm text-gray-700 hover:bg-gray-50">
+                    <input type="checkbox" checked={pago === 'Fijo + clases'} className="mt-0.5 h-4 w-4 accent-[#171B24]"
+                      onChange={e => set('tipo_pago', e.target.checked ? 'Fijo + clases' : 'Fijo')} />
+                    <span>
+                      <b className="block text-gray-900">También da clases como coach</b>
+                      <span className="text-xs text-gray-500">Se le paga su sueldo fijo más cada clase que dé, según su nivel. Aparece en la lista de coaches al crear clases.</span>
+                    </span>
+                  </label>
+                )}
+                {imparte && (
                   <>
-                    <Campo label="Nivel *" ayuda="Define cuánto se le paga por clase y qué bonos le tocan." error={!f.nivel}>
+                    <Campo label="Nivel de coach *" ayuda="Define cuánto se le paga por clase y qué bonos le tocan." error={!f.nivel}>
                       <div className="flex flex-wrap gap-1.5">
                         {NIVELES.map(n => <Opcion key={n} on={f.nivel === n} onClick={() => set('nivel', n)}>{n}</Opcion>)}
                       </div>
@@ -338,6 +350,11 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
                     Cada clase se paga según su nivel, la duración y la sucursal, con las tarifas de la pestaña Tarifas y bonos.
                   </p>
                 )}
+                {pago === 'Fijo + clases' && (
+                  <p className="rounded-xl bg-gray-50 px-3.5 py-2.5 text-xs text-gray-500">
+                    En la quincena se le paga su sueldo fijo <b>más</b> cada clase que dé, según su nivel{f.nivel ? ` (${f.nivel})` : ''}, la duración y la sucursal.
+                  </p>
+                )}
                 <label className="flex cursor-pointer items-center gap-2.5 text-sm text-gray-700">
                   <input type="checkbox" checked={f.pago_en_efectivo} onChange={e => set('pago_en_efectivo', e.target.checked)} className="h-4 w-4 accent-[#171B24]" />
                   Se le paga en efectivo
@@ -369,7 +386,7 @@ export default function DrawerEmpleado({ isOpen, empleado, onClose, onSuccess }:
                 </div>
               </Seccion>
 
-              {esCoach && (
+              {imparte && (
                 <Seccion titulo="Bio pública" ayuda="Se muestra a los clientes en la app, en las clases que da.">
                   <textarea className={`${input} min-h-[90px] resize-y`} value={f.bio} onChange={e => set('bio', e.target.value)} />
                 </Seccion>

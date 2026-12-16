@@ -13,7 +13,7 @@ import { backend } from '@/lib/backend'
 import StaffTabClases from '@/components/staff/drawer/StaffTabClases'
 import StaffTabAcceso from '@/components/staff/StaffTabAcceso'
 import { NEGRO, grupo, puesto, pagoDe, nombreCompleto, iniciales, hora, diaHora, antiguedad,
-         etiquetaQuincena, ESTADO_CLASE } from './util'
+         etiquetaQuincena, ESTADO_CLASE, daClases } from './util'
 
 type Tab = 'resumen' | 'clases' | 'checadas' | 'pago' | 'datos' | 'acceso'
 const DOCS = ['INE', 'Contrato firmado', 'Comprobante de domicilio']
@@ -55,6 +55,9 @@ export default function PerfilStaff({ staffId, isOpen, onClose, onEditar, onCamb
   }, [isOpen, staffId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const esCoach = emp ? grupo(emp) === 'coach' : false
+  // Mixto: tiene sueldo fijo y horario (ej. Manager) pero también da clases ("Fijo + clases")
+  const mixto = emp ? !esCoach && daClases(emp) : false
+  const imparte = esCoach || mixto
   const r = datos?.resumen || {}
   const ultima = datos?.checadas?.[0]
   const hoy = new Date().toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City' })
@@ -94,11 +97,18 @@ export default function PerfilStaff({ staffId, isOpen, onClose, onEditar, onCamb
   }
 
   const TABS: { v: Tab; l: string }[] = [
-    { v: 'resumen', l: 'Resumen' }, ...(esCoach ? [{ v: 'clases' as Tab, l: 'Clases' }] : []),
+    { v: 'resumen', l: 'Resumen' }, ...(imparte ? [{ v: 'clases' as Tab, l: 'Clases' }] : []),
     { v: 'checadas', l: 'Checadas' }, { v: 'pago', l: 'Pago' }, { v: 'datos', l: 'Datos' }, { v: 'acceso', l: 'Acceso' },
   ]
 
-  const stats: [string, string][] = esCoach
+  const turnoHoy = datos?.horario?.hoy?.length
+    ? `${horaCorta12(datos.horario.hoy[0].entrada)} – ${horaCorta12(datos.horario.hoy[0].salida)}${datos.horario.hoy.length > 1 ? ` +${datos.horario.hoy.length - 1}` : ''}`
+    : 'Sin turno'
+  const calTxt = calif?.promedio != null ? `★ ${calif.promedio.toFixed(1)} (${calif.total})` : calif ? 'Sin calificar' : '…'
+  const stats: [string, string][] = mixto
+    ? [['Días', String(r.dias ?? 0)], ['Turno hoy', turnoHoy],
+       ['Clases', `${r.clases_impartidas ?? 0} de ${r.clases_programadas ?? 0}`], ['Calificación', calTxt]]
+    : esCoach
     ? [['Clases', `${r.clases_impartidas ?? 0} de ${r.clases_programadas ?? 0}`], ['Asistentes prom.', r.asistentes_promedio != null ? String(r.asistentes_promedio) : '—'],
        ['Por revisar', String(r.sin_checar ?? 0)],
        ['Calificación', calif?.promedio != null ? `★ ${calif.promedio.toFixed(1)} (${calif.total})` : calif ? 'Sin calificar' : '…']]
@@ -132,6 +142,7 @@ export default function PerfilStaff({ staffId, isOpen, onClose, onEditar, onCamb
                         <h2 className="truncate text-2xl font-black tracking-tight">{nombreCompleto(emp)}</h2>
                         <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-bold">
                           <span className="rounded-lg bg-white px-2 py-0.5 text-gray-900">{puesto(emp)}{esCoach && emp.nivel ? ` · ${emp.nivel}` : ''}</span>
+                          {mixto && <span className="rounded-lg bg-white/10 px-2 py-0.5">También coach{emp.nivel ? ` · ${emp.nivel}` : ''}</span>}
                           <span className="rounded-lg bg-white/10 px-2 py-0.5">{pagoDe(emp)}</span>
                           {(emp.estatus || 'Activo') !== 'Activo' && <span className="rounded-lg bg-rose-500/20 px-2 py-0.5 text-rose-200">Inactivo</span>}
                           {adentro && <span className="rounded-lg bg-emerald-500/20 px-2 py-0.5 text-emerald-300">Adentro desde {hora(ultima.hora)}</span>}
@@ -161,7 +172,7 @@ export default function PerfilStaff({ staffId, isOpen, onClose, onEditar, onCamb
 
                 <div className="min-h-0 flex-1 overflow-y-auto">
                   {error && <p className="m-5 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
-                  {tab === 'resumen' && <Resumen emp={emp} datos={datos} esCoach={esCoach} calif={calif} />}
+                  {tab === 'resumen' && <Resumen emp={emp} datos={datos} esCoach={esCoach} mixto={mixto} calif={calif} />}
                   {tab === 'clases' && <StaffTabClases empleado={emp} />}
                   {tab === 'checadas' && <Checadas lista={datos?.checadas || []} />}
                   {tab === 'pago' && <Pago emp={emp} datos={datos} direccion={direccion} onEditar={() => onEditar(emp)} />}
@@ -213,7 +224,7 @@ export default function PerfilStaff({ staffId, isOpen, onClose, onEditar, onCamb
 }
 
 // ── Resumen ──────────────────────────────────────────────────────────────────
-function Resumen({ emp, datos, esCoach, calif }: { emp: any; datos: any; esCoach: boolean; calif: { promedio: number | null; total: number; lista: any[] } | null }) {
+function Resumen({ emp, datos, esCoach, mixto, calif }: { emp: any; datos: any; esCoach: boolean; mixto: boolean; calif: { promedio: number | null; total: number; lista: any[] } | null }) {
   if (!datos) return <p className="p-6 text-sm text-gray-400">Cargando…</p>
   const pendientes = (datos.clases || []).filter((c: any) => ['sin_checar', 'revisar'].includes(c.estado))
   return (
@@ -224,16 +235,28 @@ function Resumen({ emp, datos, esCoach, calif }: { emp: any; datos: any; esCoach
           <span>{pendientes.length} clase{pendientes.length === 1 ? '' : 's'} sin checar. Revísala{pendientes.length === 1 ? '' : 's'} antes de cerrar la quincena.</span>
         </div>
       )}
-      {esCoach && calif && (
+      {(esCoach || mixto) && calif && (
         <Calificaciones lista={calif.lista} total={calif.total} promedio={calif.promedio} conClase
           vacio="Todavía nadie ha calificado sus clases. Al terminar una clase, a los clientes que llegaron les sale el aviso en la app." />
       )}
       <p className="text-sm font-black text-gray-900">Esta quincena · {etiquetaQuincena(datos.quincena?.inicio, datos.quincena?.fin)}</p>
 
-      {esCoach ? (
-        (datos.clases || []).length === 0 ? <p className="text-sm text-gray-400">Sin clases en esta quincena.</p> : (
-          <div>
-            {datos.clases.map((c: any) => {
+      {(!esCoach) && (
+        <div className="space-y-3">
+          {mixto && <p className="text-[13px] font-black text-gray-900">Su horario</p>}
+          <div className="grid grid-cols-2 gap-2">
+            <Dato t="Días trabajados" v={String(datos.resumen?.dias ?? 0)} />
+            <Dato t="Horas" v={`${datos.resumen?.horas ?? 0} h`} />
+          </div>
+          <TurnosQuincena horario={datos.horario} />
+        </div>
+      )}
+
+      {(esCoach || mixto) && (
+        <div>
+          {mixto && <p className="mb-1 text-[13px] font-black text-gray-900">Sus clases · se pagan aparte de su sueldo fijo, según su nivel</p>}
+          {(datos.clases || []).length === 0 ? <p className="text-sm text-gray-400">Sin clases en esta quincena.</p> : (
+            datos.clases.map((c: any) => {
               const e = ESTADO_CLASE[c.estado] || ESTADO_CLASE.pendiente
               return (
                 <div key={c.id} className="grid grid-cols-[150px_minmax(0,1fr)_auto] items-center gap-3 border-b border-gray-100 py-2.5 text-sm last:border-0">
@@ -245,16 +268,8 @@ function Resumen({ emp, datos, esCoach, calif }: { emp: any; datos: any; esCoach
                   <span className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${e.cls}`}>{e.txt}</span>
                 </div>
               )
-            })}
-          </div>
-        )
-      ) : (
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-2">
-            <Dato t="Días trabajados" v={String(datos.resumen?.dias ?? 0)} />
-            <Dato t="Horas" v={`${datos.resumen?.horas ?? 0} h`} />
-          </div>
-          <TurnosQuincena horario={datos.horario} />
+            })
+          )}
         </div>
       )}
     </div>

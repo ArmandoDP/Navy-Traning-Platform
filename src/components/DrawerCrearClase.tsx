@@ -78,7 +78,7 @@ export default function DrawerCrearClase({ isOpen, onClose, onSuccess, sucursalI
     Promise.all([
       // Con sus sucursales, para mostrar solo los coaches de la sucursal de la clase
       supabase.from('staff').select('id, nombre, primer_apellido, nivel, sucursal_asignada_id, staff_sucursales(sucursal_id)')
-        .eq('tipo', 'Coach').eq('estatus', 'Activo').order('nombre'),
+        .or('tipo.eq.Coach,tipo_pago.eq."Fijo + clases"').eq('estatus', 'Activo').order('nombre'),   // coaches y managers que también dan clases
       supabase.from('sucursales').select('id, nombre').eq('estatus', 'Activa').order('nombre'),
     ]).then(([{ data: c }, { data: s }]: any[]) => {
       setCoaches((c || []).map((x: any) => ({

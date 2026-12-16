@@ -213,7 +213,8 @@ export function Bienvenida({ datos, conPalomita = true }: { datos: any; conPalom
             <h1 className="mt-0.5 text-[32px] font-black leading-tight tracking-tight">{saludo()}, {datos.nombre}</h1>
             {datos.vista === 'coach'
               ? <ClasesCoach clases={datos.clases || []} quincena={datos.quincena} />
-              : <DiaStaff turno={datos.turno} clases={datos.sucursal_hoy || []} quincena={datos.quincena} sucursal={datos.sucursal} />}
+              : <DiaStaff turno={datos.turno} clases={datos.sucursal_hoy || []} quincena={datos.quincena} sucursal={datos.sucursal}
+                  misClases={datos.mis_clases || []} />}
           </motion.div>
         )}
       </AnimatePresence>
@@ -350,9 +351,10 @@ export function ClasesCoach({ clases, quincena }: { clases: any[]; quincena?: an
   )
 }
 
-export function DiaStaff({ turno, clases, quincena, sucursal }: { turno: any; clases: any[]; quincena?: any; sucursal?: string }) {
+export function DiaStaff({ turno, clases, quincena, sucursal, misClases = [] }: { turno: any; clases: any[]; quincena?: any; sucursal?: string; misClases?: any[] }) {
   const ahora = useAhora(30000)
   const quieto = useReducedMotion()
+  const [abierta, setAbierta] = useState<string | null>(null)
   const entrada = new Date(turno?.entrada).getTime()
   const salida = turno?.salida_programada ? new Date(turno.salida_programada).getTime() : null
   const mins = Math.max(0, Math.floor((ahora - entrada) / 60000))
@@ -403,6 +405,36 @@ export function DiaStaff({ turno, clases, quincena, sucursal }: { turno: any; cl
             </div>
           ))}
         </div>
+      )}
+
+      {/* Fijo + clases (ej. Manager que también es coach): sus clases de hoy, debajo de su turno */}
+      {misClases.length > 0 && (
+        <>
+          <p className="mb-1 mt-5 text-sm font-extrabold">Clases que das hoy</p>
+          <p className="text-xs" style={{ color: C.suave }}>Además de tu turno. Si sales entre tu turno y tu clase, vuelve a escanear al regresar.</p>
+          {misClases.map((c: any, i: number) => {
+            const ini = new Date(c.horario).getTime(), fin = ini + c.duracion * 60000
+            const paso = fin < ahora, ahoraEn = ini <= ahora && !paso
+            const abierto = abierta === c.id
+            return (
+              <motion.div key={c.id} className="mt-2 rounded-[20px] px-4 py-3.5"
+                style={{ background: ahoraEn ? NEGRO_NAVY : C.capa, color: ahoraEn ? '#fff' : C.texto }}
+                initial={quieto ? false : { opacity: 0, y: 12 }} animate={{ opacity: paso ? 0.45 : 1, y: 0 }} transition={{ delay: 0.06 * i }}>
+                <button onClick={() => setAbierta(abierto ? null : c.id)} className="w-full text-left">
+                  <div className="flex items-baseline justify-between">
+                    <b className="text-[20px] font-black tracking-tight tabular-nums">{hora(c.horario)}</b>
+                    <span className="text-xs" style={{ opacity: 0.7 }}>{ahoraEn ? 'En curso · ' : paso ? 'Terminó · ' : ''}{c.duracion} min{c.room ? ` · ${c.room}` : ''}</span>
+                  </div>
+                  <div className="mt-0.5 flex items-center justify-between gap-3">
+                    <b className="truncate text-base">{c.nombre}</b>
+                    <span className="shrink-0 text-[13px] font-bold">{c.reservas}/{c.cupo} · {abierto ? 'Ocultar ↑' : 'Ver alumnos →'}</span>
+                  </div>
+                </button>
+                <AnimatePresence initial={false}>{abierto && <Alumnos alumnos={c.alumnos || []} oscuro={ahoraEn} />}</AnimatePresence>
+              </motion.div>
+            )
+          })}
+        </>
       )}
 
       <p className="mb-1 mt-5 text-sm font-extrabold">Hoy en {sucursal || 'la sucursal'}</p>

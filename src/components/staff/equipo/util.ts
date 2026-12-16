@@ -35,6 +35,9 @@ export function puesto(s: any): string {
   return t || 'Staff'
 }
 
+/** Da clases: los coaches y quien cobra "Fijo + clases" (managers o staff que también son coach) */
+export const daClases = (s: any) => grupo(s) === 'coach' || (s?.tipo_pago || '') === 'Fijo + clases'
+
 /** Cómo se le paga si no tiene esquema capturado */
 export function pagoDe(s: any): string {
   if (s?.tipo_pago) return s.tipo_pago
