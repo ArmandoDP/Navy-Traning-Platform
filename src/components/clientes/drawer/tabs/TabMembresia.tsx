@@ -361,10 +361,12 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
     {
       icon: <Repeat size={15} />, label: 'Renovación automática',
       nivel: (paq.es_recurrente && !actual.stripe_subscription_id && !actual.renovacion_cancelada) ? 'ojo' as Nivel : 'ok' as Nivel,
-      val: !paq.es_recurrente ? 'No aplica · pago único'
+      val: !paq.es_recurrente && actual.stripe_subscription_id && !actual.renovacion_cancelada ? `Siguiente plan programado: se cobra el ${fecha(actual.fecha_fin, false)}`
+        : !paq.es_recurrente ? 'No aplica · pago único'
         : actual.renovacion_cancelada ? 'Cancelada'
         : actual.stripe_subscription_id ? `Se cobra el ${fecha(actual.fecha_fin, false)}` : 'Sin tarjeta guardada',
-      que: !paq.es_recurrente ? 'Cuando termine, tendrá que comprar otro plan.'
+      que: !paq.es_recurrente && actual.stripe_subscription_id && !actual.renovacion_cancelada ? 'Ya se programó su siguiente plan: ese día se le cobra solo a su tarjeta y arranca.'
+        : !paq.es_recurrente ? 'Cuando termine, tendrá que comprar otro plan.'
         : actual.renovacion_cancelada ? 'No se le volverá a cobrar; al terminar tendrá que comprar otro plan.'
         : actual.stripe_subscription_id ? 'Stripe le cobra solo ese día y su plan se extiende solo.'
         : 'Al terminar no se cobrará solo. Cóbrale con su tarjeta o envíale el cobro a su app para guardarla.',
@@ -400,7 +402,8 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
     ok:      { caja: 'bg-white border-gray-100',         punto: 'bg-emerald-500', texto: 'text-gray-800',    etiqueta: 'En orden' },
   }
 
-  const renovacionActiva = !!(paq.es_recurrente && actual?.stripe_subscription_id && !actual?.renovacion_cancelada)
+  // Cobro automático: su plan mensual se renueva solo, o ya se le programó el siguiente plan (aunque el actual sea de pago único, ej. Legacy)
+  const renovacionActiva = !!(actual?.stripe_subscription_id && !actual?.renovacion_cancelada)
   const avisoVence = actual && !actual.activacion_pendiente && actual.estatus !== 'Pausada' && restan != null && restan >= 0 && restan <= 7 && !renovacionActiva
   const hayBloqueo = alertas.some(a => a.nivel === 'bloquea')
 
@@ -513,7 +516,7 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
       </section>
 
       {/* ── Renovación automática (solo planes recurrentes) ── */}
-      {actual && paq.es_recurrente && (
+      {actual && (paq.es_recurrente || renovacionActiva) && (
         <div className={`flex items-center gap-3 rounded-2xl border px-4 py-3 ${
           actual.renovacion_cancelada ? 'border-rose-200 bg-rose-50' : actual.stripe_subscription_id ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50'}`}>
           <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white ${
@@ -529,6 +532,8 @@ export default function TabMembresia({ cliente, reservas, onRefresh }: Props) {
               {actual.renovacion_cancelada ? `No se le volverá a cobrar. Su plan termina el ${fecha(actual.fecha_fin)}.`
                 : actual.stripe_subscription_id ? (actual.activacion_pendiente
                     ? 'El primer cobro se programa cuando arranque su plan.'
+                    : !paq.es_recurrente
+                    ? `Ya se programó su siguiente plan: el ${fecha(actual.fecha_fin)} se le cobra solo a su tarjeta y ese día arranca. No hace falta volver a cobrarle.`
                     : `Stripe le cobra solo el ${fecha(actual.fecha_fin)} y su plan se extiende.`)
                 : 'Al terminar no se cobrará solo. Cóbrale con su tarjeta o envíale el cobro a su app para guardarla.'}
             </p>
