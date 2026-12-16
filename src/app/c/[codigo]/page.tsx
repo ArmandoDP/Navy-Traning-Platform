@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { AnimatePresence } from 'framer-motion'
 import { backend, SesionRequerida } from '@/lib/backend'
+import { supabase } from '@/lib/supabase'
 import { C, Marca, Centro, Anillo, Sacudida, Icono, Lejos, Bienvenida, Salida } from '@/components/checador/vistas'
 
 type Fase =
@@ -32,6 +33,13 @@ export default function EscaneoPage() {
   const router = useRouter()
   const [fase, setFase] = useState<Fase>({ tipo: 'ubicando' })
   const yaEnvio = useRef(false)
+
+  // Entró con una cuenta que no era: cierra esa sesión y manda a iniciar con la otra
+  const otraCuenta = async () => {
+    try { await supabase.auth.signOut() } catch {}
+    localStorage.setItem('navy_despues_login', '/c')
+    router.push('/login')
+  }
 
   // 1. Ubicación → escanear
   useEffect(() => {
@@ -130,6 +138,12 @@ export default function EscaneoPage() {
             </Centro>
           )}
         </AnimatePresence>
+        {fase.tipo !== 'ubicando' && fase.tipo !== 'enviando' && fase.tipo !== 'sesion' && (
+          <button onClick={otraCuenta} className="mx-auto mt-6 text-sm font-semibold underline underline-offset-4"
+            style={{ color: C.suave }}>
+            ¿Tienes otra cuenta (otra sucursal)? Cambiar de cuenta
+          </button>
+        )}
       </div>
     </main>
   )
