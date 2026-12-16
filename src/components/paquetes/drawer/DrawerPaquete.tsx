@@ -53,6 +53,7 @@ export default function DrawerPaquete({ isOpen, paquete, onClose, onSuccess, ver
     monto_penalizacion: 150,
     max_usuarios: 1,
     es_recurrente: false,
+    activacion_primera_reserva: false,   // false = empieza al pagar; true = espera la primera reserva (Founding)
   })
 
   const [precios, setPrecios] = useState<{
@@ -111,6 +112,7 @@ export default function DrawerPaquete({ isOpen, paquete, onClose, onSuccess, ver
           monto_penalizacion: paquete.monto_penalizacion || 150,
           max_usuarios: paquete.max_usuarios || 1,
           es_recurrente: paquete.es_recurrente || false,
+          activacion_primera_reserva: paquete.activacion_primera_reserva === true,
         })
 
         // Accesos — debe estar AQUÍ dentro
@@ -149,6 +151,7 @@ export default function DrawerPaquete({ isOpen, paquete, onClose, onSuccess, ver
           penalizacion_noshow: false, monto_penalizacion: 150,
           es_recurrente: false,
           max_usuarios: 1,
+          activacion_primera_reserva: false,
         })
         if (sucs) {
           setPrecios(sucs.map(s => ({ sucursal_id: s.id, activo: false, precio_app: '', activo_desde: '' })))
@@ -204,6 +207,7 @@ export default function DrawerPaquete({ isOpen, paquete, onClose, onSuccess, ver
       penalizacion_noshow:     form.penalizacion_noshow,
       monto_penalizacion:      form.monto_penalizacion,
       es_recurrente:           form.es_recurrente,
+      activacion_primera_reserva: form.activacion_primera_reserva,
       estatus,
     }
 
@@ -268,6 +272,7 @@ export default function DrawerPaquete({ isOpen, paquete, onClose, onSuccess, ver
       visible_en_app: true,
       max_usuarios: 1,
       es_recurrente: false,
+      activacion_primera_reserva: false,
     })
     setPrecios([])
     setSplits([])

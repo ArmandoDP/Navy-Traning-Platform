@@ -265,6 +265,31 @@ export default function TabInfoBase({ form, set, series, onRefreshCatalogos }: P
         </div>
       </div>
       
+      {/* Cuándo empieza a contar la vigencia */}
+      <div className="border border-gray-200 rounded-2xl overflow-hidden">
+        <div className="px-4 py-3 bg-gray-50 flex items-center justify-between gap-4">
+          <div>
+            <p className="text-sm font-bold text-gray-800">Empieza con la primera reserva</p>
+            <p className="text-xs text-gray-400 mt-0.5">
+              {form.activacion_primera_reserva
+                ? 'Los días cuentan desde que el cliente hace su primera reserva (ej. Founding). Se queda pendiente hasta entonces.'
+                : 'Los días cuentan desde que el cliente paga (o desde la fecha en que empieza el paquete).'}
+            </p>
+            <p className="text-xs text-gray-400 mt-1">Solo aplica a compras nuevas; las membresías ya vendidas no cambian.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => set('activacion_primera_reserva', !form.activacion_primera_reserva)}
+            className={`relative w-12 h-6 rounded-full transition-colors duration-200 flex-shrink-0 ${
+              form.activacion_primera_reserva ? 'bg-emerald-500' : 'bg-gray-200'
+            }`}>
+            <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow-md transition-transform duration-200 ${
+              form.activacion_primera_reserva ? 'translate-x-6' : 'translate-x-0'
+            }`} />
+          </button>
+        </div>
+      </div>
+
       {/* Penalización No Show */}
       <div className="border border-gray-200 rounded-2xl overflow-hidden">
         <div className="px-4 py-3 bg-gray-50 border-b border-gray-100 flex items-center justify-between">
