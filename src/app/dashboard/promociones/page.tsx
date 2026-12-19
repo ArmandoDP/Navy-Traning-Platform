@@ -365,7 +365,7 @@ function Editor({ inicial, catalogo, onClose, onGuardado }: any) {
   const fuera = catalogo.paquetes.filter((it: any) => elegido('paquete', it.id) && !sucursalesVista.some((s: any) => precioEn(it, s.id) > 0))
   const retirados = p.items.filter((i: any) => i.tipo === 'paquete' && !idsCatalogo.has(i.id))
 
-  const idsAtajo = (min: number, max: number) => catalogo.paquetes.filter((it: any) => !it.clases_incluidas && !esOculto(it)
+  const idsAtajo = (min: number, max: number): string[] => catalogo.paquetes.filter((it: any) => !it.clases_incluidas && !esOculto(it)
     && Number(it.vigencia_dias) >= min && Number(it.vigencia_dias) <= max
     && sucursalesVista.some((s: any) => precioEn(it, s.id) > 0)).map((it: any) => it.id)
 
