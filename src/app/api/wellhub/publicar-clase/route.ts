@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin as supabase } from '@/lib/supabase-admin'
 import { crearClaseWellhub, crearSlotWellhub } from '@/lib/wellhub'
+import { exigirStaff, RECEPCION } from '@/lib/auth-api'
 
 // Supabase puede regresar la relación como objeto o como arreglo según los tipos
 function nombreCoach(staff: any): string | undefined {
@@ -11,6 +12,9 @@ function nombreCoach(staff: any): string | undefined {
 }
 
 export async function POST(req: NextRequest) {
+  const sesion = await exigirStaff(RECEPCION)
+  if (sesion instanceof NextResponse) return sesion
+
   try {
     const { claseId, nombre, descripcion, horario, duracionMinutos, capacidadMax } = await req.json()
 

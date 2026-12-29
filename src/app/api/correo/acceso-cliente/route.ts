@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { exigirStaff, RECEPCION } from '@/lib/auth-api'
 
 // Reenvía al cliente sus datos de acceso a la app. Se envía desde el servidor: la llave de Resend no puede
 // usarse en el navegador (ahí no existe y el navegador bloquea la llamada).
 export async function POST(req: NextRequest) {
+  const sesion = await exigirStaff(RECEPCION)
+  if (sesion instanceof NextResponse) return sesion
+
   const { email, nombre, password } = await req.json()
   if (!email) return NextResponse.json({ ok: false, error: 'Correo requerido' }, { status: 400 })
   if (!process.env.RESEND_API_KEY) return NextResponse.json({ ok: false, error: 'Falta la llave de correo en el servidor' }, { status: 500 })

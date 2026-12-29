@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { stripe }   from '@/lib/stripe'
 import { supabase } from '@/lib/supabase'
+import { exigirStaff, RECEPCION } from '@/lib/auth-api'
 
 export async function GET(req: NextRequest) {
+  const sesion = await exigirStaff(RECEPCION)
+  if (sesion instanceof NextResponse) return sesion
+
   const { searchParams } = new URL(req.url)
   const clienteId = searchParams.get('cliente_id')
   if (!clienteId) return NextResponse.json({ error: 'cliente_id requerido' }, { status: 400 })
@@ -22,6 +26,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const sesion = await exigirStaff(RECEPCION)
+  if (sesion instanceof NextResponse) return sesion
+
   const { cliente_id, payment_method_id } = await req.json()
 
   const { data: cliente } = await supabase
@@ -42,6 +49,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const sesion = await exigirStaff(RECEPCION)
+  if (sesion instanceof NextResponse) return sesion
+
   const { payment_method_id } = await req.json()
   await stripe.paymentMethods.detach(payment_method_id)
   return NextResponse.json({ success: true })

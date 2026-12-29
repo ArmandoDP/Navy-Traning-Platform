@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { exigirStaff, RECEPCION } from '@/lib/auth-api'
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -7,6 +8,9 @@ const supabaseAdmin = createClient(
 )
 
 export async function POST(req: NextRequest) {
+  const sesion = await exigirStaff(RECEPCION)
+  if (sesion instanceof NextResponse) return sesion
+
   const { email } = await req.json()
   const buscado = String(email || '').trim().toLowerCase()
   try {

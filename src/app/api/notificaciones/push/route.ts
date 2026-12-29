@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase }                  from '@/lib/supabase'
+import { exigirStaff, RECEPCION } from '@/lib/auth-api'
 
 export async function POST(req: NextRequest) {
+  const sesion = await exigirStaff(RECEPCION)
+  if (sesion instanceof NextResponse) return sesion
+
   const { titulo, mensaje, cliente_ids, filtro } = await req.json()
 
   // Obtener tokens según filtro

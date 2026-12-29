@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { supabase }            from '@/lib/supabase'
 import { X, ChevronRight, ChevronLeft, ShoppingBag, CreditCard } from 'lucide-react'
 import * as XLSX from 'xlsx'
+import { useSucursal } from '@/context/SucursalContext'
 
 export type TipoFiltroGalley = 'todos' | 'galley_solo' | 'sucursal_limpia'
 
@@ -32,7 +33,9 @@ type Transaccion = {
 export default function FinanzasTransacciones({ fechaInicio, fechaFin, sucursalId, filtroGalley = 'todos' }: Props) {
   const [loading,    setLoading]    = useState(true)
   const [items,      setItems]      = useState<Transaccion[]>([])
-  const [sucursales, setSucursales] = useState<any[]>([])
+  const [todasSucursales, setSucursales] = useState<any[]>([])
+  const { sucursales: mias } = useSucursal()
+  const sucursales = todasSucursales.filter(s => mias.some(m => m.id === s.id))
   const [activo,     setActivo]     = useState<Transaccion | null>(null)
   const [detalle,    setDetalle]    = useState<any[]>([])
   const [page,       setPage]       = useState(1)

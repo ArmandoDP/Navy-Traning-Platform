@@ -1,6 +1,7 @@
 // /app/api/clientes/crear-usuario/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { exigirStaff, RECEPCION } from '@/lib/auth-api'
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -8,6 +9,9 @@ const supabaseAdmin = createClient(
 )
 
 export async function POST(req: NextRequest) {
+  const sesion = await exigirStaff(RECEPCION)
+  if (sesion instanceof NextResponse) return sesion
+
   const { email, password } = await req.json()
   try {
     const { data, error } = await supabaseAdmin.auth.admin.createUser({

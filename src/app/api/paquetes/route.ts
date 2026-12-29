@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
+import { exigirStaff, SOLO_DIRECCION } from '@/lib/auth-api'
 
 export async function POST(req: NextRequest) {
+  const sesion = await exigirStaff(SOLO_DIRECCION)
+  if (sesion instanceof NextResponse) return sesion
+
   const { payload, precios, accesosSucursales, roomsSelected, splits } = await req.json()
 
   // 1. Crear paquete
@@ -63,6 +67,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+  const sesion = await exigirStaff(SOLO_DIRECCION)
+  if (sesion instanceof NextResponse) return sesion
+
   const { id, payload, precios, accesosSucursales, roomsSelected, splits } = await req.json()
 
   // 1. Actualizar paquete
@@ -121,6 +128,9 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const sesion = await exigirStaff(SOLO_DIRECCION)
+  if (sesion instanceof NextResponse) return sesion
+
   const { id } = await req.json()
   const { error } = await supabaseAdmin.from('paquetes').delete().eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })

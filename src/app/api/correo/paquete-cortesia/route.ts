@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { exigirStaff, RECEPCION } from '@/lib/auth-api'
 
 export async function POST(req: NextRequest) {
+  const sesion = await exigirStaff(RECEPCION)
+  if (sesion instanceof NextResponse) return sesion
+
   const { email, nombre, paquete_nombre, vigencia_dias, fecha_inicio, fecha_fin, tiene_membresia } = await req.json()
   const nombre1 = nombre?.split(' ')[0] || ''
 

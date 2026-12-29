@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getWellhubConfig, aHoraCDMX, limiteCancelacion } from '@/lib/wellhub'
+import { exigirStaff, RECEPCION } from '@/lib/auth-api'
 
 export async function POST(req: NextRequest) {
+  const sesion = await exigirStaff(RECEPCION)
+  if (sesion instanceof NextResponse) return sesion
+
   const { slotId, totalCapacity, totalBooked, horario, sucursalId } = await req.json()
 
   const { gymId } = await getWellhubConfig(sucursalId)

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { exigirStaff, MANAGERS, puedeTocarCuenta, sinPermisoCuenta } from '@/lib/auth-api'
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -9,6 +10,9 @@ const supabaseAdmin = createClient(
 // Deja el correo de la cuenta de acceso igual al de la ficha del staff.
 // Solo recibe el id: el correo se lee de la ficha, así no se puede mandar uno cualquiera.
 export async function POST(req: NextRequest) {
+  const sesion = await exigirStaff(MANAGERS)
+  if (sesion instanceof NextResponse) return sesion
+
   const { staff_id } = await req.json()
   if (!staff_id) return NextResponse.json({ error: 'Falta el empleado' }, { status: 400 })
 
@@ -19,6 +23,8 @@ export async function POST(req: NextRequest) {
   const { data: actual } = await supabaseAdmin.auth.admin.getUserById(st.supabase_user_id)
   if (!actual?.user) return NextResponse.json({ error: 'Su cuenta de acceso ya no existe' }, { status: 404 })
   if ((actual.user.email || '').toLowerCase() === email) return NextResponse.json({ ok: true, sin_cambios: true })
+
+  if (!(await puedeTocarCuenta(sesion, { userId: st.supabase_user_id, email: actual.user.email }))) return sinPermisoCuenta()
 
   const { error } = await supabaseAdmin.auth.admin.updateUserById(st.supabase_user_id, { email, email_confirm: true })
   if (error) {

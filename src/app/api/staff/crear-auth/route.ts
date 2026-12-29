@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { exigirStaff, MANAGERS, puedeTocarCuenta, sinPermisoCuenta } from '@/lib/auth-api'
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -19,9 +20,24 @@ async function buscarUsuario(email: string) {
 }
 
 export async function POST(req: NextRequest) {
+  const sesion = await exigirStaff(MANAGERS)
+  if (sesion instanceof NextResponse) return sesion
+
   const body = await req.json()
   const email = String(body.email || '').trim().toLowerCase()
   const staff_id = body.staff_id
+
+  // El correo tiene que ser el de la ficha, y la cuenta una que quien llama pueda tocar
+  const { data: ficha } = await supabaseAdmin.from('staff').select('email, rol').eq('id', staff_id).maybeSingle()
+  if (!ficha || String(ficha.email || '').trim().toLowerCase() !== email) {
+    return NextResponse.json({ error: 'El correo no coincide con la ficha del empleado.' }, { status: 400 })
+  }
+  if (sesion.rol !== 'direccion') {
+    const existente = await buscarUsuario(email)
+    if (ficha.rol === 'direccion' || (existente && !(await puedeTocarCuenta(sesion, { userId: existente.id, email })))) {
+      return sinPermisoCuenta()
+    }
+  }
 
   // Crear usuario en Auth
   const { data, error } = await supabaseAdmin.auth.admin.createUser({

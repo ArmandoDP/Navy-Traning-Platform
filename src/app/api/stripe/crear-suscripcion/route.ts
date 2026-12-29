@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { stripe }   from '@/lib/stripe'
 import { supabase } from '@/lib/supabase'
+import { exigirStaff, RECEPCION } from '@/lib/auth-api'
 
 export async function POST(req: NextRequest) {
+  const sesion = await exigirStaff(RECEPCION)
+  if (sesion instanceof NextResponse) return sesion
+
   const { cliente_id, paquete_id, payment_method_id } = await req.json()
 
   // Obtener cliente y paquete

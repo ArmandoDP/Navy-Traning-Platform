@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { Resend } from 'resend'
 import { supabase } from '@/lib/supabase'
+import { exigirStaff, TODO_EL_STAFF } from '@/lib/auth-api'
 
 const resend = new Resend(process.env.RESEND_API_KEY)
 
 export async function POST(req: NextRequest) {
+  const sesion = await exigirStaff(TODO_EL_STAFF)
+  if (sesion instanceof NextResponse) return sesion
+
   const { ventaId, email, nombre, carrito, total, metodoPago, numeroOperacion, sucursalId } = await req.json()
 
   const { data: sucursal } = await supabase

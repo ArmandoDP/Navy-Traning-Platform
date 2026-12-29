@@ -11,9 +11,12 @@ import SucursalRooms    from '@/components/sucursales/detalle/SucursalRooms'
 import DrawerSucursal   from '@/components/sucursales/DrawerSucursal'
 import ModalCrearClase  from '@/components/DrawerCrearClase'
 import DrawerNuevoRoom  from '@/components/sucursales/rooms/DrawerNuevoRoom'
+import { useSucursal } from '@/context/SucursalContext'
 
 export default function DetalleSucursal() {
   const { id } = useParams()
+  const { sucursales: mias, puedeGlobal, cargando: cargandoPermisos } = useSucursal()
+  const permitida = puedeGlobal || mias.some(m => m.id === id)
 
   const [sucursal,    setSucursal]    = useState<any>(null)
   const [clases,      setClases]      = useState<any[]>([])
@@ -53,7 +56,11 @@ export default function DetalleSucursal() {
     setLoading(false)
   }
 
-  useEffect(() => { fetchData() }, [id])
+  useEffect(() => {
+    if (cargandoPermisos) return
+    if (permitida) fetchData()
+    else setLoading(false)
+  }, [id, cargandoPermisos, permitida])
 
   const total      = clientes.length
   const activos    = clientes.filter((c: any) => c.estatus === 'Activo').length
@@ -83,7 +90,9 @@ export default function DetalleSucursal() {
   )
   const deltaRetencion = 15
 
-  if (loading) return (
+  if (!cargandoPermisos && !permitida) return <div className="p-10 text-gray-500">No tienes acceso a esta sucursal.</div>
+
+  if (loading || cargandoPermisos) return (
     <div className="flex items-center justify-center h-64 text-gray-400 gap-2">
       <RefreshCw size={16} className="animate-spin" /> Cargando...
     </div>

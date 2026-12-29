@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { useSucursal } from '@/context/SucursalContext'
 import SucursalCardTop from '@/components/sucursales/SucursalCardTop'
 import SucursalCardDetalle from '@/components/sucursales/SucursalCardDetalle'
 import DrawerSucursal from '@/components/sucursales/DrawerSucursal'
@@ -33,7 +34,10 @@ interface SucursalStats extends Sucursal {
 
 // ─── Componente ───────────────────────────────────────────────────────────────
 export default function SucursalesPage() {
-  const [sucursales, setSucursales]   = useState<SucursalStats[]>([])
+  const [todas, setSucursales]        = useState<SucursalStats[]>([])
+  // Dirección ve todas; los demás, solo las suyas
+  const { sucursales: mias, puedeGlobal, cargando: cargandoPermisos } = useSucursal()
+  const sucursales = puedeGlobal ? todas : todas.filter(s => mias.some(m => m.id === s.id))
   const [loading, setLoading]         = useState(true)
   const [modalOpen, setModalOpen]     = useState(false)
   const [sucursalEdit, setSucursalEdit] = useState<any>(null)
@@ -78,7 +82,7 @@ export default function SucursalesPage() {
     setSucursalEdit(null)
   }
 
-  if (loading) return <div className="p-10 text-zinc-500 italic">Cargando sucursales Navy...</div>
+  if (loading || cargandoPermisos) return <div className="p-10 text-zinc-500 italic">Cargando sucursales Navy...</div>
 
   return (
     <div className="p-6 space-y-6 bg-zinc-50 min-h-screen">

@@ -8,12 +8,16 @@ import FinanzasPagosFallidos from '@/components/finanzas/FinanzasPagosFallidos'
 import FinanzasNomina        from '@/components/finanzas/FinanzasNomina'
 import { useSucursal }       from '@/context/SucursalContext'
 import { supabase }          from '../../../lib/supabase'
+import { useAuth } from '@/context/AuthContext'
 
 // Supabase regresa máximo 1,000 filas por consulta: se piden por páginas
-async function traerTodosLosPagos() {
+// sucursalId null = todas (solo Dirección; a los demás el contexto siempre les da una de las suyas)
+async function traerTodosLosPagos(sucursalId: string | null) {
   const filas: any[] = []
   for (let desde = 0; ; desde += 1000) {
-    const { data, error } = await supabase.from('pagos').select('*').range(desde, desde + 999)
+    let q = supabase.from('pagos').select('*').range(desde, desde + 999)
+    if (sucursalId) q = q.eq('sucursal_id', sucursalId)
+    const { data, error } = await q
     if (error || !data) break
     filas.push(...data)
     if (data.length < 1000) break
@@ -50,6 +54,10 @@ export default function FinanzasPage() {
 
   const [filtroGalley, setFiltroGalley] = useState<TipoFiltroGalley>('todos')
   const { sucursalId } = useSucursal()
+  const { staff } = useAuth()
+  const direccion = staff?.rol === 'direccion'
+  // Nómina es solo de Dirección (ver lib/permisos)
+  const tabs = direccion ? TABS : TABS.filter(t => t.key !== 'nomina')
 
   const fechaInicio = modoFecha === 'mes' 
     ? new Date(anio, mes, 1).toISOString().split('T')[0]
@@ -144,7 +152,7 @@ export default function FinanzasPage() {
       if (tab === 'ingresos') {
         const [resSucursales, resPagos] = await Promise.all([
           supabase.from('sucursales').select('id, nombre'),
-          traerTodosLosPagos()
+          traerTodosLosPagos(sucursalId)
         ])
 
         const sucursales = resSucursales.data || []
@@ -242,7 +250,7 @@ export default function FinanzasPage() {
       if (tab === 'resumen' || tab === 'transacciones') {
         const [resSucursales, resPagos, resVentas] = await Promise.all([
           supabase.from('sucursales').select('id, nombre'),
-          traerTodosLosPagos(),
+          traerTodosLosPagos(sucursalId),
           supabase.from('ventas').select(`
             *,
             clientes(nombre_completo, email),
@@ -354,7 +362,7 @@ export default function FinanzasPage() {
       if (tab === 'fallidos') {
         const [resSucursales, resPagos] = await Promise.all([
           supabase.from('sucursales').select('id, nombre'),
-          traerTodosLosPagos()
+          traerTodosLosPagos(sucursalId)
         ])
 
         const mapaSucursales: Record<string, string> = {}
@@ -401,7 +409,7 @@ export default function FinanzasPage() {
       // -------------------------------------------------------------
       // 4. NÓMINA STAFF
       // -------------------------------------------------------------
-      if (tab === 'nomina') {
+      if (tab === 'nomina' && direccion) {
         const [resStaff, resNominaDetalles] = await Promise.all([
           supabase.from('staff').select('*'),
           supabase.from('nomina_detalles').select('*')
@@ -477,6 +485,10 @@ export default function FinanzasPage() {
 
   const muestraFiltroGalley = ['resumen', 'transacciones'].includes(tab)
 
+  if (staff && !['direccion', 'gerente'].includes(staff.rol)) {
+    return <div className="p-10 text-gray-500">Finanzas es solo para Dirección y Gerencia.</div>
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -534,7 +546,7 @@ export default function FinanzasPage() {
       )}
 
       <div className="bg-white border border-gray-200 rounded-2xl p-1 flex gap-1 shadow-sm">
-        {TABS.map(t => (
+        {tabs.map(t => (
           <button key={t.key} onClick={() => setTab(t.key)} className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-bold transition cursor-pointer ${tab === t.key ? 'bg-gray-900 text-white shadow-sm' : 'text-gray-400 hover:text-gray-700'}`}>
             <span>{t.icon}</span>
             <span className="hidden md:inline">{t.label}</span>
@@ -546,7 +558,7 @@ export default function FinanzasPage() {
       {tab === 'ingresos'      && <FinanzasIngresos      key={filtroGalley} {...subProps} />}
       {tab === 'transacciones' && <FinanzasTransacciones key={filtroGalley} {...subProps} />}
       {tab === 'fallidos'      && <FinanzasPagosFallidos key={filtroGalley} {...subProps} />}
-      {tab === 'nomina'        && <FinanzasNomina        key={filtroGalley} {...subProps} />}
+      {tab === 'nomina'        && direccion && <FinanzasNomina        key={filtroGalley} {...subProps} />}
     </div>
   )
 }

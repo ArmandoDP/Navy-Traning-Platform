@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { supabase }            from '@/lib/supabase'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from 'recharts'
+import { useSucursal } from '@/context/SucursalContext'
 
 interface Props { 
   fechaInicio: string
@@ -44,7 +45,9 @@ const CANAL_COLORS: Record<string, string> = {
 export default function FinanzasIngresos({ fechaInicio, fechaFin, sucursalId }: Props) {
   const [loading,        setLoading]        = useState(true)
   const [pagos,          setPagos]          = useState<any[]>([])
-  const [sucursales,     setSucursales]     = useState<any[]>([])
+  const [todasSucursales, setSucursales] = useState<any[]>([])
+  const { sucursales: mias } = useSucursal()
+  const sucursales = todasSucursales.filter(s => mias.some(m => m.id === s.id))
   const [totalBrutoAnt,  setTotalBrutoAnt]  = useState(0)
   const [oxxoPendiente,  setOxxoPendiente]  = useState({ total: 0, n: 0 })
 

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { supabase }            from '@/lib/supabase'
 import { RefreshCw, X }        from 'lucide-react'
+import { useSucursal } from '@/context/SucursalContext'
 
 interface Props { fechaInicio: string; fechaFin: string, sucursalId: string | null }
 
@@ -10,20 +11,24 @@ type SubTab = 'todo' | 'notificados' | 'resueltos'
 export default function FinanzasPagosFallidos({ fechaInicio, fechaFin, sucursalId }: Props) {
   const [loading,    setLoading]    = useState(true)
   const [fallidos,   setFallidos]   = useState<any[]>([])
-  const [sucursales, setSucursales] = useState<any[]>([])
+  const [todasSucursales, setSucursales] = useState<any[]>([])
+  const { sucursales: mias } = useSucursal()
+  const sucursales = todasSucursales.filter(s => mias.some(m => m.id === s.id))
   const [subTab,     setSubTab]     = useState<SubTab>('todo')
   const [selected,   setSelected]   = useState<string[]>([])
   const [filtros,    setFiltros]    = useState({ sucursal: '', motivo: '', estado: '' })
 
   const fetchFallidos = async () => {
     setLoading(true)
+    let q = supabase.from('pagos')
+      .select('*, clientes(nombre_completo, email), sucursales(nombre, color)')
+      .eq('estatus', 'Fallido')
+      .gte('fecha_pago', fechaInicio)
+      .lte('fecha_pago', fechaFin + 'T23:59:59')
+      .order('fecha_pago', { ascending: false })
+    if (sucursalId) q = q.eq('sucursal_id', sucursalId)
     const [{ data: p }, { data: s }] = await Promise.all([
-      supabase.from('pagos')
-        .select('*, clientes(nombre_completo, email), sucursales(nombre, color)')
-        .eq('estatus', 'Fallido')
-        .gte('fecha_pago', fechaInicio)
-        .lte('fecha_pago', fechaFin + 'T23:59:59')
-        .order('fecha_pago', { ascending: false }),
+      q,
       supabase.from('sucursales').select('id, nombre, color').eq('estatus', 'Activa'),
     ])
     if (p) setFallidos(p)
