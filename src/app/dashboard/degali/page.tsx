@@ -8,10 +8,12 @@ import ProductosTabla  from '@/components/degali/ProductosTabla'
 import ConteoFisico    from '@/components/degali/ConteoFisico'
 import MermaHistorial  from '@/components/degali/MermaHistorial'
 import GalleyGlobal    from '@/components/degali/GalleyGlobal'
+import PedidosApp, { usePedidosApp } from '@/components/degali/PedidosApp'
 
-type Tab = 'ventas' | 'historial' | 'inventario' | 'conteo' | 'merma' | 'productos'
+type Tab = 'pedidos_app' | 'ventas' | 'historial' | 'inventario' | 'conteo' | 'merma' | 'productos'
 
 const TABS = [
+  { key: 'pedidos_app', label: 'Pedidos de la app' },
   { key: 'ventas',     label: '🛒 Punto de venta' },
   { key: 'historial',  label: '📋 Historial' },
   { key: 'inventario', label: '📦 Inventario' },
@@ -25,6 +27,8 @@ export default function DegaliPage() {
   // Dirección puede elegir "Global" (resumen de todas) o una sucursal (para operar).
   const { sucursalId, sucursalActiva } = useSucursal()
   const [tab, setTab] = useState<Tab>('ventas')
+  // Pedidos de la app: se escuchan aquí para que suene y se vea el contador en cualquier pestaña
+  const pedidosApp = usePedidosApp(sucursalId)
 
   const encabezado = (
     <div>
@@ -56,10 +60,14 @@ export default function DegaliPage() {
                 : 'border-transparent text-gray-400 hover:text-gray-700'
             }`}>
             {t.label}
+            {t.key === 'pedidos_app' && pedidosApp.nuevos > 0 && (
+              <span className="ml-2 text-[11px] font-black bg-red-500 text-white rounded-full px-1.5 py-0.5 animate-pulse">{pedidosApp.nuevos}</span>
+            )}
           </button>
         ))}
       </div>
 
+      {tab === 'pedidos_app' && <PedidosApp sucursalId={sucursalId} datos={pedidosApp} />}
       {tab === 'ventas'     && <PuntoDeVenta   sucursalId={sucursalId} />}
       {tab === 'historial'  && <VentasHistorial sucursalId={sucursalId} />}
       {tab === 'inventario' && <InventarioTabla sucursalId={sucursalId} />}
