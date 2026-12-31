@@ -10,7 +10,7 @@ import ModalConfirmacion from './ModalConfirmacion'
 
 interface Props { sucursalId: string | null }
 
-const CATEGORIAS = ['Todas', 'Smoothie', 'Alimento', 'Bebida', 'Snack', 'Suplemento', 'Merch']
+const CATEGORIAS = ['Todas', 'Smoothie', 'Alimento', 'Bebida', 'Snack', 'Suplemento', 'Merch', 'Servicios']
 
 export default function ProductosTabla({ sucursalId }: Props) {
   const [productos,      setProductos]      = useState<any[]>([])

@@ -7,7 +7,7 @@ import { coincide } from '@/lib/buscar'
 
 interface Props { sucursalId: string | null }
 
-const CATEGORIAS = ['Todos', 'Smoothie', 'Alimento', 'Bebida', 'Snack', 'Suplemento', 'Merch']
+const CATEGORIAS = ['Todos', 'Smoothie', 'Alimento', 'Bebida', 'Snack', 'Suplemento', 'Merch', 'Servicios']
 
 // Ícono por categoría para los productos que todavía no tienen foto
 function IconoCategoria({ categoria, size = 22 }: { categoria: string; size?: number }) {
