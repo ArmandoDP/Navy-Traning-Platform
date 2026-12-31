@@ -153,7 +153,7 @@ export function Barras({ i, titulo, items, formato }: { i: number; titulo: strin
   const max = Math.max(...items.map(x => Number(x.v) || 0), 1)
   const tonos = ['#171B24', '#374151', '#4B5563', '#6B7280', '#9CA3AF', '#D1D5DB']
   const fmt = (v: number) => formato === 'pesos' ? pesosCorto(v) : formato === 'pct' ? `${v ?? 0}%`
-    : formato === 'estrellas' ? `${Number(v || 0).toFixed(1)} ★` : Number(v || 0).toLocaleString('es-MX')
+    : formato === 'estrellas' ? `${Number(v || 0).toFixed(2)} ★` : Number(v || 0).toLocaleString('es-MX')
   return (
     <Entrada i={i + 6} className="flex flex-col gap-2.5 rounded-[18px] border border-gray-200 bg-white p-4">
       <h2 className="text-sm font-extrabold text-gray-900">{titulo}</h2>

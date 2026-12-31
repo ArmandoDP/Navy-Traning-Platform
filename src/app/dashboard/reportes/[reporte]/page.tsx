@@ -13,8 +13,11 @@ import {
 } from '@/lib/reportes'
 import { Aviso, BarraFiltros, Barras, Chip, Encabezado, Entrada, Fila, Filtro, Paginacion, Tarjeta, usePeriodo, useUltimo } from '@/components/reportes/ReporteUI'
 
+// Calificación: entera → "5.0"; promedio → 2 decimales ("4.94"), para que se noten las diferencias entre coaches
+const calif = (v: number) => Number.isInteger(v) ? v.toFixed(1) : (Math.round(v * 100) / 100).toFixed(2)
+
 const valorKpi = (k: Kpi) => k.v == null ? '—' : k.f === 'pesos' ? pesosCorto(k.v) : k.f === 'pct' ? `${k.v}%`
-  : k.f === 'estrellas' ? `${Number(k.v).toFixed(1)} ★` : Number(k.v).toLocaleString('es-MX')
+  : k.f === 'estrellas' ? `${calif(Number(k.v))} ★` : Number(k.v).toLocaleString('es-MX')
 
 export default function ReportePage() {
   const { reporte: id } = useParams<{ reporte: string }>()
@@ -186,14 +189,17 @@ function QuienLlego({ f }: { f: Record<string, any> }) {
 
 const alinear = (c: Columna) => ['pesos', 'num', 'pct', 'cambio'].includes(c.tipo)
 
-// Estrellas: ★★★★☆ con el número (en el reporte de clases, el promedio y cuántas calificaciones)
+// Estrellas: se rellenan según el valor exacto (4.94 = casi 5 llenas, 4.5 = cuatro y media), con el número
 function Estrellas({ v, n }: { v: number | null | undefined; n?: number }) {
   if (v == null || !Number(v)) return <span className="text-gray-300">—</span>
-  const llenas = Math.round(Number(v))
+  const val = Math.min(5, Math.max(0, Number(v)))
   return (
-    <span className="whitespace-nowrap" title={n != null ? `${Number(v).toFixed(1)} de 5 · ${n} ${n === 1 ? 'calificación' : 'calificaciones'}` : `${v} de 5`}>
-      <span className="tracking-[-1px] text-amber-400">{'★'.repeat(llenas)}</span><span className="tracking-[-1px] text-gray-200">{'★'.repeat(Math.max(0, 5 - llenas))}</span>
-      <span className="ml-1 text-xs font-bold tabular-nums text-gray-700">{Number(v).toFixed(1)}</span>
+    <span className="inline-flex items-center whitespace-nowrap" title={n != null ? `${calif(val)} de 5 · ${n} ${n === 1 ? 'calificación' : 'calificaciones'}` : `${calif(val)} de 5`}>
+      <span className="relative inline-block leading-none tracking-[-1px]">
+        <span className="text-gray-200">★★★★★</span>
+        <span className="absolute inset-y-0 left-0 overflow-hidden whitespace-nowrap text-amber-400" style={{ width: `${(val / 5) * 100}%` }}>★★★★★</span>
+      </span>
+      <span className="ml-1 text-xs font-bold tabular-nums text-gray-700">{calif(val)}</span>
       {n != null && n > 0 && <span className="ml-0.5 text-[11px] text-gray-400">({n})</span>}
     </span>
   )
